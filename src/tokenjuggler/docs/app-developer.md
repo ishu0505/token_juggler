@@ -38,7 +38,8 @@ tj = await juggle.connect(
 `connect()` loads the current config from Redis. Every 30 s it checks for a new
 version (one tiny read) and switches to it without a restart - so when the admin
 adds a model or changes your quota, you get it automatically. Change the interval
-with `refresh_seconds=`, or `0` to pin the version you started with.
+with `refresh_seconds=`; `0` disables idle polling. Generation calls still check
+the published version before admission.
 
 Create **one** `TokenJuggler` per process at startup (it holds connection pools) and
 `await tj.aclose()` on shutdown. With FastAPI, for example:
@@ -106,3 +107,24 @@ average latency per deployment.
 | `QuotaExceeded: ... reserved for other projects` | All of that deployment is reserved for others and your project has no slice - ask the admin |
 | `QuotaExceeded: ... project search-svc cap ...` | You hit your own cap |
 | Frequent `QuotaExceeded` with big `max_output_tokens` | Each call reserves its full output cap up front; request only what you need |
+
+## Task-specific workloads
+
+Ask your admin for configured task IDs, then select one for each workload:
+
+```python
+r = await tj.generate("gpt-5.6-terra", "hi", task_id="interactive-search",
+                      job_id="execution-123", max_output_tokens=64)
+```
+
+`task_id` selects a shared quota policy; `job_id` only labels execution records.
+For native SDK calls use `with tj.task("interactive-search", job_id="execution-123"):`
+around the awaited SDK call. Unknown/paused tasks raise `ValueError`. Task caps
+apply across deployments, fallback models and application replicas. Provider
+attempts, including retries/failover, count against request limits.
+
+Use `await tj.usage(by_task=True)` for task rollups. The admin UI's Runtime tab
+shows active/waiting calls and loaded configuration versions. See the
+[management guide](management-and-deployment.md) for reservations, borrowing and
+live reductions. Streams retain their concurrency slot until exhaustion or close;
+stream token usage remains estimated at the reservation.

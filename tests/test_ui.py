@@ -112,3 +112,86 @@ async def test_central_mode_loads_and_publishes():
         stale = await c.post("/api/push", json={"yaml": text, "expected_version": 1})
         assert stale.status_code == 409  # someone (we) published v2 meanwhile
         assert (await c.post("/api/save", json={"yaml": text})).status_code == 400
+
+
+async def test_runtime_shows_active_waiting_usage_and_worker_versions():
+    import asyncio
+
+    from tests.conftest import ENV, make_registry
+    from tokenjuggler import TokenJuggler
+    from tokenjuggler.adapters import AdapterResult
+    from tokenjuggler.limiter import RedisBackend
+    from tokenjuggler.settings import WireApi
+    from tokenjuggler.types import Usage
+
+    redis = fakeredis.FakeAsyncRedis(decode_responses=True)
+    central = CentralConfig(redis, "tj")
+    reg = make_registry(headroom=1, projects={"p": {
+        "tasks": {"x": {"limits": {"max_concurrent": 1}}}}})
+    await central.push(yaml.safe_dump(reg.config.model_dump(mode="json")))
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    class Adapter:
+        async def call(self, dep, request):
+            entered.set()
+            await release.wait()
+            return AdapterResult(text="ok", usage=Usage(1, 1))
+
+        async def close(self):
+            pass
+
+    adapter = Adapter()
+    tj = await TokenJuggler.connect("redis://unused", backend=RedisBackend(redis), environ=ENV,
+        project="p", refresh_seconds=0, adapters={api: adapter for api in WireApi})
+    first = asyncio.create_task(tj.generate("m", "secret prompt", task_id="x", job_id="first",
+                                           max_output_tokens=1))
+    await entered.wait()
+    second = asyncio.create_task(tj.generate("m", "another secret", task_id="x", job_id="second",
+                                            max_output_tokens=1))
+    await asyncio.sleep(0.05)
+    async with client(create_app(central=central)) as c:
+        data = (await c.get("/api/runtime")).json()
+        assert len(data["active"]) == len(data["waiting"]) == 1
+        assert data["active"][0]["task_id"] == "x"
+        assert "secret" not in str(data)
+        assert data["published_version"] == 1
+        assert data["workers"][0]["config_version"] == 1
+        assert not data["workers"][0]["stale"]
+        assert (await c.get("/api/runtime?project=other")).json()["active"] == []
+        changed = reg.config.model_dump(mode="json")
+        changed["defaults"]["max_output_tokens"] = 2
+        await central.push(yaml.safe_dump(changed))
+        assert (await c.get("/api/runtime")).json()["workers"][0]["stale"]
+        release.set()
+        await asyncio.gather(first, second)
+        data = (await c.get("/api/runtime")).json()
+        assert data["active"] == data["waiting"] == []
+        assert sum(r["requests"] for r in data["usage"]) == 2
+        assert sum(r["requests"] for r in data["task_usage"]) == 2
+        assert data["workers"][0]["config_version"] == 2
+    await tj.aclose()
+    assert await tj.backend.observations("{tj}:runtime:workers") == []
+
+
+async def test_local_ui_explains_missing_shared_runtime(tmp_path):
+    path = tmp_path / "c.yaml"
+    path.write_text(read_template("minimal"))
+    async with client(create_app(config_path=str(path), environ={})) as c:
+        data = (await c.get("/api/runtime")).json()
+        assert not data["available"] and "same Redis" in data["reason"]
+
+
+async def test_task_policy_validation_and_management_guide_are_available():
+    raw = yaml.safe_load(read_template("central"))
+    raw["projects"]["search-svc"]["tasks"]["unlimited"] = {}
+    async with client(create_app(environ={})) as c:
+        analyzed = (await c.post("/api/analyze", json={"raw": raw})).json()
+        assert analyzed["ok"]
+        assert "unlimited: {}" in analyzed["yaml"]
+        raw["projects"]["search-svc"]["tasks"]["unlimited"] = {"reserve": {"rpm": 151}}
+        invalid = (await c.post("/api/analyze", json={"raw": raw})).json()
+        assert not invalid["ok"] and any("reserves" in e["msg"] for e in invalid["errors"])
+        docs = (await c.get("/api/docs")).json()
+        assert any(d["slug"] == "management-and-deployment" for d in docs)
+        guide = (await c.get("/api/docs/management-and-deployment")).json()
+        assert "Configure task budgets" in guide["html"]

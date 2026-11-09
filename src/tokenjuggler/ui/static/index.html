@@ -109,9 +109,9 @@ details summary { cursor: pointer; color: var(--accent); font-size: 12px; margin
 <script>
 "use strict";
 const TABS = [["overview", "Overview"], ["accounts", "Accounts"], ["models", "Models"],
-              ["projects", "Projects"], ["defaults", "Defaults"], ["yaml", "YAML"], ["docs", "Docs"]];
+              ["projects", "Projects"], ["tasks", "Tasks"], ["runtime", "Runtime"], ["defaults", "Defaults"], ["yaml", "YAML"], ["docs", "Docs"]];
 const S = { raw: null, meta: null, analysis: null, tab: "overview", yamlText: "", doc: "README", docs: null,
-            yamlFromEditor: false, hadComments: false, version: null };
+            yamlFromEditor: false, hadComments: false, version: null, runtime: null };
 
 // ---------- tiny DOM helpers ----------
 function el(tag, attrs = {}, ...kids) {
@@ -152,12 +152,16 @@ function changed(structural = false) {
 }
 // Forms create nested objects on demand; drop the ones left empty so the YAML
 // stays minimal. `accounts` and `models` are required, so they're kept.
-function prune(obj, top = true) {
+function prune(obj, path = []) {
+  const top = path.length === 0;
+  // An empty project/task is a valid configured identity with no ceilings.
+  const identities = (path.length === 1 && path[0] === "projects") ||
+    (path.length === 3 && path[0] === "projects" && path[2] === "tasks");
   for (const [k, v] of Object.entries(obj)) {
     if (v && typeof v === "object" && !Array.isArray(v)) {
-      prune(v, false);
-      if (isEmpty(v) && !(top && (k === "accounts" || k === "models"))) delete obj[k];
-    } else if (Array.isArray(v)) v.forEach(x => x && typeof x === "object" && prune(x, false));
+      prune(v, [...path, k]);
+      if (isEmpty(v) && !identities && !(top && (k === "accounts" || k === "models"))) delete obj[k];
+    } else if (Array.isArray(v)) v.forEach(x => x && typeof x === "object" && prune(x, [...path, k]));
   }
 }
 async function runAnalyze() {
@@ -227,13 +231,14 @@ function priceEditor(parent, key) {
 function renderTabs() {
   const nav = document.getElementById("tabs"); nav.replaceChildren();
   for (const [id, label] of TABS) nav.append(el("button", { class: S.tab === id ? "active" : "",
-    onclick: () => { S.tab = id; history.replaceState(null, "", "#" + id); renderTabs(); render(); } }, label));
+    onclick: () => { S.tab = id; if (id === "runtime") refreshRuntime(); history.replaceState(null, "", "#" + id); renderTabs(); render(); } }, label));
 }
 function render() {
   const panel = document.getElementById("panel");
+  if (S.tab === "runtime") { panel.replaceChildren(runtimeTab()); return; }
   if (S.tab === "docs") { panel.replaceChildren(docsTab()); return; }
   if (!S.raw) { panel.replaceChildren(overview()); return; }
-  const views = { overview, accounts, models, projects, defaults, yamlTab };
+  const views = { overview, accounts, models, projects, tasks, defaults, yamlTab };
   panel.replaceChildren(views[S.tab === "yaml" ? "yamlTab" : S.tab]());
 }
 function renderBanner() {
@@ -436,6 +441,8 @@ function projects() {
       field("cap", num(p, "cap", { step: "0.05", placeholder: "none" })),
       field("reserve", num(p, "reserve", { step: "0.05", placeholder: "none" })),
       el("div", { class: "checks" }, check(p, "lend_idle", "lend idle reserve"))));
+    card.append(el("details", {}, el("summary", {}, "Absolute project budgets across all routes"),
+      limitsEditor(p, "limits")));
     const overrides = p.deployments || {};
     const table = el("table", {}, el("tr", {}, el("th", {}, "deployment override"), el("th", {}, "cap"), el("th", {}, "reserve"), el("th", {}, "lend"), el("th", {}, "")));
     for (const [depId, raw] of Object.entries(overrides)) {
@@ -457,6 +464,98 @@ function projects() {
     ps2[n] = { cap: 0.5 }; changed(true); } }, "+ Add project"));
   return wrap;
 }
+
+function tasks() {
+  const wrap = el("div");
+  wrap.append(el("div", { class: "card muted small" },
+    "Task limits are shared across replicas, deployments and fallback models. Choose a task ID in your application; keep job IDs for individual executions. ",
+    "Reserves require an absolute project budget. Blank or 0 limits are unlimited; use Pause to stop a task."));
+  for (const [project, p] of Object.entries(S.raw.projects || {})) {
+    const card = el("div", { class: "card" }, el("h3", {}, project));
+    const ts = p.tasks || {};
+    for (const [id, t] of Object.entries(ts)) {
+      const item = el("div", { class: "card" });
+      item.append(el("h4", {}, el("input", { class: "name", value: id, onchange: e => {
+        const to = e.target.value.trim();
+        if (!to || to === id) return;
+        if (ts[to]) { toast("Task ID already exists"); render(); return; }
+        p.tasks = renameKey(ts, id, to); changed(true);
+      } }), el("button", { class: "link danger", onclick: () => {
+        delete ts[id]; if (isEmpty(ts)) delete p.tasks; changed(true);
+      } }, "Delete")));
+      item.append(el("label", {}, el("input", { type: "checkbox", checked: t.enabled === false,
+        onchange: e => { t.enabled = !e.target.checked; changed(); } }), " Pause new calls"));
+      item.append(el("h4", {}, "Limits"), limitsEditor(t, "limits"),
+        el("details", {}, el("summary", {}, "Dedicated capacity (optional)"),
+          el("p", { class: "muted small" }, "Absolute reserve from this project's budget. Borrowed calls finish before their slots can be reclaimed."),
+          limitsEditor(t, "reserve"), check(t, "lend_idle", "Lend unused capacity")));
+      card.append(item);
+    }
+    card.append(el("button", { onclick: () => {
+      const ts2 = ensure(p, "tasks"); let id = "new-task"; let i = 1;
+      while (ts2[id]) id = `new-task-${++i}`;
+      ts2[id] = { limits: { max_concurrent: 1 } }; changed(true);
+    } }, "+ Add task"));
+    wrap.append(card);
+  }
+  if (!Object.keys(S.raw.projects || {}).length)
+    wrap.append(el("p", {}, "Create a project in the Projects tab first, including for a single application."));
+  return wrap;
+}
+
+function runtimeTable(title, rows, columns) {
+  const card = el("div", { class: "card" }, el("h3", {}, `${title} (${rows.length})`));
+  if (!rows.length) { card.append(el("p", { class: "muted" }, "No records")); return card; }
+  const table = el("table", {}, el("tr", {}, columns.map(([label]) => el("th", {}, label))));
+  for (const row of rows) table.append(el("tr", {}, columns.map(([, value]) => el("td", {}, value(row) ?? "—"))));
+  card.append(el("div", { style: "overflow-x:auto" }, table));
+  return card;
+}
+function runtimeTab() {
+  const wrap = el("div");
+  const data = S.runtime;
+  wrap.append(el("div", { class: "card" }, el("h3", {}, "Live activity"),
+    el("p", { class: "muted small" }, "Refreshes every 5 seconds. Activity expires after 30 seconds without a heartbeat; usage covers the last 24 hours. ",
+      "New limits apply before admission; running calls finish. Streams keep their slots until closed; their usage is charged at the reservation."),
+    el("button", { onclick: refreshRuntime }, "Refresh now")));
+  if (!data) { wrap.append(el("p", {}, "Loading runtime activity…")); return wrap; }
+  if (!data.available) { wrap.append(el("p", {}, data.reason)); return wrap; }
+  wrap.append(el("div", { class: "card" },
+    el("p", {}, `Published configuration: ${data.published_version == null ? "local file" : "v" + data.published_version} · Editor: ${S.version == null ? "local file" : "v" + S.version}`),
+    data.published_version !== S.version && data.published_version != null
+      ? el("p", {}, "The published configuration differs from this editor. Reload the configuration before making further edits.") : null,
+    el("button", { onclick: async () => {
+      if (!confirm("Reload the published configuration? Unsaved editor changes will be replaced.")) return;
+      const cfg = await api("/api/config");
+      if (!cfg.exists) return;
+      S.raw = cfg.raw; S.yamlText = cfg.yaml; S.version = cfg.version ?? null;
+      S.yamlFromEditor = true; S.hadComments = /#/.test(cfg.yaml);
+      renderSource(); await runAnalyzeKeepingText(); await refreshRuntime();
+    } }, "Reload configuration")));
+  const callColumns = [["Project", r => r.project], ["Task", r => r.task_id], ["Job", r => r.job_id],
+    ["Model", r => r.model], ["Deployment", r => r.deployment], ["Seconds", r => r.elapsed_seconds],
+    ["Version", r => r.config_version]];
+  wrap.append(runtimeTable("Active calls", data.active, callColumns),
+              runtimeTable("Waiting calls", data.waiting, callColumns),
+    runtimeTable("Workers", data.workers, [["Project", r => r.project], ["Instance", r => r.instance_id.slice(0, 12)],
+      ["Loaded version", r => r.config_version], ["Status", r => r.stale ? "Awaiting update" : "Current"]]));
+  const usageColumns = [["Project", r => r.project], ["Deployment", r => r.deployment],
+    ["Attempts", r => r.requests], ["Errors", r => r.errors], ["Input tokens", r => r.input_tokens],
+    ["Output tokens", r => r.output_tokens], ["Estimated attempts", r => r.estimated_requests], ["Cost USD", r => r.unpriced ? "Partly unknown" : r.cost_usd.toFixed(6)]];
+  wrap.append(runtimeTable("Project usage", data.usage, usageColumns),
+    runtimeTable("Task usage", data.task_usage, [usageColumns[0], ["Task", r => r.task_id], ...usageColumns.slice(1)]));
+  return wrap;
+}
+let runtimeRefreshing = false;
+async function refreshRuntime() {
+  if (runtimeRefreshing) return;
+  runtimeRefreshing = true;
+  try { S.runtime = await api("/api/runtime"); }
+  catch (e) { S.runtime = { available: false, reason: e.message }; }
+  finally { runtimeRefreshing = false; }
+  if (S.tab === "runtime") render();
+}
+setInterval(() => { if (S.tab === "runtime") refreshRuntime(); }, 5000);
 
 function defaults() {
   const d = ensure(S.raw, "defaults"); const retry = d.retry || {};
@@ -584,6 +683,7 @@ function renderSource() {
   const cfg = await api("/api/config");
   S.version = cfg.version ?? null;
   renderSource(); renderTabs();
+  if (S.tab === "runtime") refreshRuntime();
   if (cfg.exists) {
     S.raw = cfg.raw; S.yamlText = cfg.yaml; S.yamlFromEditor = true; S.hadComments = /#/.test(cfg.yaml);
     render(); await runAnalyzeKeepingText();

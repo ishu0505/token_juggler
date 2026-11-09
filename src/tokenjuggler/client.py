@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Self
@@ -24,9 +26,16 @@ from pydantic import BaseModel
 
 from tokenjuggler.adapters import default_adapters
 from tokenjuggler.central import CentralConfig, ConfigError
-from tokenjuggler.limiter import Backend, InProcessBackend, Limiter, RedisBackend
+from tokenjuggler.limiter import (
+    Backend,
+    ConfigChanged,
+    InProcessBackend,
+    Limiter,
+    RedisBackend,
+)
 from tokenjuggler.registry import Registry
 from tokenjuggler.router import OnCall, Router
+from tokenjuggler.runtime import Runtime, task_context
 from tokenjuggler.settings import Config, load_config, parse_config
 from tokenjuggler.tracking import Tracker
 from tokenjuggler.types import Part, Request, Response, Text, ThinkingLevel
@@ -64,16 +73,19 @@ class TokenJuggler:
             timeout_seconds=config.defaults.request_timeout_seconds
         )
         self._native: list[Any] = []
+        self._streams: set[Any] = set()
         self._central: CentralConfig | None = None
         self.config_version: int | None = None
         self._refresh_task: asyncio.Task | None = None
+        self._heartbeat_task: asyncio.Task | None = None
         self._apply_config(config)
+        self.runtime = Runtime(self)
 
-    def _apply_config(self, config: Config) -> None:
+    def _apply_config(self, config: Config, version: int | None = None) -> None:
         """(Re)build everything that depends on the config. Swapped in whole,
         so a call already in flight finishes on the config it started with."""
         registry = Registry(config, environ=self._environ)
-        limiter = Limiter(registry, self.backend, project=self.project)
+        limiter = Limiter(registry, self.backend, project=self.project, config_version=version)
         tracker = Tracker(self.backend, config.namespace)
         router = Router(registry, limiter, self.adapters, tracker,
                         on_call=getattr(self, "router", None) and self.router.on_call
@@ -113,7 +125,7 @@ class TokenJuggler:
         Every `refresh_seconds` the version number is checked (one tiny Redis
         read); when an admin has pushed a new version, it is loaded and swapped
         in without a restart. A new version that fails validation is ignored
-        and the running config kept. `refresh_seconds=0` disables reloading.
+        and the running config kept. `refresh_seconds=0` disables idle polling; calls still check the version.
         """
         import os
 
@@ -129,8 +141,14 @@ class TokenJuggler:
                 "An admin publishes one with: tokenjuggler config push tokenjuggler.yaml"
             )
         version, text = fetched
-        tj = cls(parse_config(text), project=project, backend=backend, **kwargs)
+        config = parse_config(text)
+        if config.namespace != namespace:
+            raise ConfigError("central config belongs to a different namespace")
+        tj = cls(config, project=project, backend=backend, **kwargs)
         tj._central, tj.config_version = central, version
+        tj.limiter.config_version = version
+        await tj.runtime.heartbeat()
+        tj._heartbeat_task = asyncio.create_task(tj.runtime.heartbeat_loop())
         log.info("loaded central config v%d from namespace %r", version, namespace)
         if refresh_seconds > 0:
             tj._refresh_task = asyncio.create_task(tj._refresh_loop(refresh_seconds))
@@ -149,8 +167,9 @@ class TokenJuggler:
         config = parse_config(text)
         if config.namespace != self._central.namespace:
             raise ConfigError(f"central config v{version} is for another namespace")
-        self._apply_config(config)
+        self._apply_config(config, version=version)
         self.config_version = version
+        await self.runtime.heartbeat()
         log.info("switched to central config v%d", version)
         return True
 
@@ -165,6 +184,22 @@ class TokenJuggler:
 
     # -- unified interface ------------------------------------------------------
 
+    @contextmanager
+    def task(self, task_id: str, *, job_id: str | None = None):
+        """Bind task/job identity to unified and native calls in this coroutine."""
+        token = task_context.set((self, task_id, job_id))
+        try:
+            yield self
+        finally:
+            task_context.reset(token)
+
+    def call_identity(self, task_id=None, job_id=None):
+        context = task_context.get()
+        if context is not None and context[0] is self:
+            task_id = task_id if task_id is not None else context[1]
+            job_id = job_id if job_id is not None else context[2]
+        return task_id, job_id
+
     async def generate(
         self,
         model: str,
@@ -176,18 +211,36 @@ class TokenJuggler:
         thinking: ThinkingLevel | None = None,
         temperature: float | None = None,
         job_id: str | None = None,
+        task_id: str | None = None,
         max_wait_seconds: float | None = None,
     ) -> Response:
         if isinstance(parts, str):
             parts = [Text(parts)]
         elif not isinstance(parts, list):
             parts = [parts]
+        task_id, job_id = self.call_identity(task_id, job_id)
+        # Reload before validating a task, including tasks newly added or paused.
+        if self._central:
+            await self.reload_config()
+        self.limiter.task_policy(task_id)
         request = Request(
             model=model, parts=parts, system=system, response_schema=response_schema,
             max_output_tokens=max_output_tokens, thinking=thinking,
-            temperature=temperature, job_id=job_id,
+            temperature=temperature, job_id=job_id, task_id=task_id,
         )
-        return await self.router.generate(request, max_wait_seconds=max_wait_seconds)
+        wait = self.config.defaults.max_wait_seconds if max_wait_seconds is None else max_wait_seconds
+        deadline = time.monotonic() + wait
+        request.runtime = await self.runtime.start(model, task_id, job_id)
+        try:
+            while True:
+                try:
+                    return await self.router.generate(request, max_wait_seconds=max(0, deadline-time.monotonic()))
+                except ConfigChanged:
+                    await self.reload_config()
+                    self.limiter.task_policy(task_id)
+                    await request.runtime.update("waiting")
+        finally:
+            await asyncio.shield(request.runtime.close())
 
     def generate_sync(self, model: str, parts, **kwargs) -> Response:
         """Blocking wrapper for scripts. Runs on a private event loop thread so
@@ -228,11 +281,13 @@ class TokenJuggler:
         all_projects: bool = False,
         since: datetime | timedelta = timedelta(hours=24),
         granularity: str = "hour",
+        by_task: bool = False,
     ) -> list[dict]:
         """Requests, tokens and cost per deployment. Defaults to this client's
         project; pass `all_projects=True` for everyone on this Redis."""
         scope = None if all_projects else (project or self.project or "-")
-        rows = await self.tracker.usage(project=scope, since=since, granularity=granularity)
+        rows = await self.tracker.usage(project=scope, since=since, granularity=granularity,
+                                        by_task=by_task)
         return rows
 
     async def recent_calls(self, count: int = 50) -> list[dict[str, str]]:
@@ -241,8 +296,24 @@ class TokenJuggler:
     # -- lifecycle ---------------------------------------------------------------------
 
     async def aclose(self) -> None:
-        if self._refresh_task:
-            self._refresh_task.cancel()
+        tasks = [t for t in [self._refresh_task, self._heartbeat_task] if t]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        for stream in list(self._streams):
+            await stream.aclose()
+        # Closing native clients closes any outstanding response streams first.
+        for client in self._native:
+            if hasattr(client, "aio"):
+                await client.aio.aclose()
+                client.close()
+            elif hasattr(client, "aclose"):
+                await client.aclose()
+            elif hasattr(client, "close"):
+                result = client.close()
+                if asyncio.iscoroutine(result):
+                    await result
+        await self.runtime.close()
         for adapter in {id(a): a for a in self.adapters.values()}.values():
             await adapter.close()
         await self.backend.close()

@@ -11,7 +11,7 @@ import json
 import math
 import threading
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from dataclasses import dataclass
 from importlib import resources
 from typing import Any, Literal, Protocol
@@ -38,6 +38,9 @@ class CandidateSpec:
     # True when the deployment has reservations, so a call MUST be paid from
     # a source - and having none at all means everything is reserved for others.
     sources_required: bool = False
+    quota_pools: tuple[tuple[BucketSpec, ...], ...] = ()
+    concurrency_checks: tuple[tuple[str, int], ...] = ()
+    concurrency_pools: tuple[tuple[tuple[str, int], ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -48,6 +51,9 @@ class AcquireResult:
     # will - the request is bigger than every candidate's whole quota.
     wait_ms: float | None = None
     reasons: tuple[str, ...] = ()
+    pool_sources: tuple[int, ...] = ()
+    concurrency_sources: tuple[int, ...] = ()
+    stale: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,7 @@ class UsageWrite:
     fields: dict[str, int]
     index: tuple[str, str] | None = None  # (set key, member)
     stream: tuple[str, int, dict[str, str]] | None = None  # (key, maxlen, entry)
+    extra_indexes: tuple[tuple[str, str], ...] = ()
 
 
 Mode = Literal["first", "least"]
@@ -71,13 +78,21 @@ Mode = Literal["first", "least"]
 class Backend(Protocol):
     async def acquire(
         self, candidates: list[CandidateSpec], *, mode: Mode, rr_key: str | None,
-        member: str, lease_ms: int,
+        member: str, lease_ms: int, version_key: str | None = None, version: int | None = None,
     ) -> AcquireResult: ...
 
     async def settle(
         self, adjustments: list[Adjustment], *, concurrency: tuple[str, str] | None,
         usage: UsageWrite | None,
+        concurrency_keys: tuple[str, ...] = (), member: str = "",
+        settlement_key: str | None = None,
     ) -> None: ...
+
+    async def renew(self, keys: tuple[str, ...], member: str, lease_ms: int) -> bool: ...
+
+    async def observe(self, key: str, member: str, data: dict | None, ttl_ms: int = 30000) -> None: ...
+
+    async def observations(self, key: str) -> list[dict]: ...
 
     async def cooldown(self, key: str, ms: int) -> None: ...
 
@@ -129,6 +144,8 @@ class RedisBackend:
         self._redis = client
         self._acquire = client.register_script(_lua("acquire.lua"))
         self._settle = client.register_script(_lua("settle.lua"))
+        self._renew = client.register_script(_lua("renew.lua"))
+        self._observe = client.register_script(_lua("observe.lua"))
 
     @classmethod
     def from_url(cls, url: str, *, max_connections: int = 512) -> RedisBackend:
@@ -136,33 +153,48 @@ class RedisBackend:
 
         return cls(aioredis.from_url(url, decode_responses=True, max_connections=max_connections))
 
-    async def acquire(self, candidates, *, mode, rr_key, member, lease_ms):
+    async def acquire(self, candidates, *, mode, rr_key, member, lease_ms,
+                      version_key=None, version=None):
         keys = _KeyTable()
         payload_cands = []
         for cand in candidates:
             entry: dict[str, Any] = {
                 "cool": keys(cand.cooldown_key),
-                "b": [[keys(b.key), b.per_unit_ms, b.units, b.window_ms] for b in cand.buckets],
+                "b": [[keys(b.key), b.per_unit_ms, b.units, b.window_ms, keys(b.key + ":rate")]
+                      for b in cand.buckets],
             }
             if cand.sources_required:
                 entry["sr"] = 1
             if cand.sources:
                 entry["s"] = [
-                    [[keys(b.key), b.per_unit_ms, b.units, b.window_ms] for b in group]
+                    [[keys(b.key), b.per_unit_ms, b.units, b.window_ms, keys(b.key + ":rate")]
+                     for b in group]
                     for group in cand.sources
                 ]
             # Omitted rather than null: cjson decodes null to a truthy sentinel.
             if cand.concurrency:
                 entry["conc"] = [keys(cand.concurrency[0]), cand.concurrency[1]]
+            entry["qp"] = [
+                [[keys(b.key), b.per_unit_ms, b.units, b.window_ms, keys(b.key + ":rate")]
+                 for b in pool] for pool in cand.quota_pools
+            ]
+            entry["cc"] = [[keys(k), limit] for k, limit in cand.concurrency_checks]
+            entry["cp"] = [[[keys(k), limit] for k, limit in pool]
+                           for pool in cand.concurrency_pools]
             payload_cands.append(entry)
         payload = {
             "c": payload_cands, "mode": mode, "rr": keys(rr_key) if rr_key else 0,
             "m": member, "l": lease_ms,
+            "vk": keys(version_key) if version_key else 0, "v": version or 0,
         }
         raw = json.loads(await self._acquire(keys=keys.keys, args=[json.dumps(payload)]))
+        if raw.get("stale"):
+            return AcquireResult(index=None, stale=True)
         if raw["ok"]:
             src = raw.get("src") or 0
-            return AcquireResult(index=raw["ok"] - 1, source=src - 1 if src else None)
+            return AcquireResult(index=raw["ok"] - 1, source=src - 1 if src else None,
+                                 pool_sources=tuple(i - 1 for i in raw.get("qp", [])),
+                                 concurrency_sources=tuple(i - 1 for i in raw.get("cp", [])))
         why = raw.get("why") or []
         if isinstance(why, dict):  # cjson encodes an empty table as {}
             why = []
@@ -173,10 +205,14 @@ class RedisBackend:
             reasons=tuple(_reason(r, c) for r, c in zip(why, candidates)),
         )
 
-    async def settle(self, adjustments, *, concurrency, usage):
+    async def settle(self, adjustments, *, concurrency, usage, concurrency_keys=(), member="",
+                     settlement_key=None):
         keys = _KeyTable()
         payload: dict[str, Any] = {
-            "a": [[keys(a.key), a.per_unit_ms, a.delta_units] for a in adjustments if a.delta_units],
+            "a": [[keys(a.key), a.per_unit_ms, a.delta_units, keys(a.key + ":rate")]
+                  for a in adjustments if a.delta_units],
+            "cs": [[keys(k), member] for k in concurrency_keys],
+            "done": keys(settlement_key) if settlement_key else 0,
         }
         if concurrency:
             payload["cc"] = [keys(concurrency[0]), concurrency[1]]
@@ -188,6 +224,7 @@ class RedisBackend:
             }
             if usage.index:
                 payload["ix"] = [keys(usage.index[0]), usage.index[1]]
+            payload["ixs"] = [[keys(k), value] for k, value in usage.extra_indexes]
             if usage.stream:
                 key, maxlen, entry = usage.stream
                 flat = [str(v) for pair in entry.items() for v in pair]
@@ -197,6 +234,19 @@ class RedisBackend:
         if not keys.keys:
             return
         await self._settle(keys=keys.keys, args=[json.dumps(payload)])
+
+    async def renew(self, keys, member, lease_ms):
+        if keys:
+            return bool(await self._renew(keys=list(keys), args=[member, lease_ms]))
+        return True
+
+    async def observe(self, key, member, data, ttl_ms=30000):
+        await self._observe(keys=[key, key + ":data"],
+                            args=["write", member, json.dumps(data) if data is not None else "", ttl_ms])
+
+    async def observations(self, key):
+        raw = await self._observe(keys=[key, key + ":data"], args=["read"])
+        return [json.loads(value) for value in raw]
 
     async def cooldown(self, key, ms):
         await self._redis.set(key, "1", px=max(1, int(ms)))
@@ -230,6 +280,10 @@ class InProcessBackend:
         self._clock = clock or (lambda: time.time() * 1000)
         self._lock = threading.Lock()
         self._tat: dict[str, float] = {}
+        self._rates: dict[str, float] = {}
+        self._settled: dict[str, float] = {}
+        self._settled_expiry = deque()
+        self._observations: dict[str, dict[str, tuple[float, dict]]] = defaultdict(dict)
         self._expiry: dict[str, float] = {}  # cooldowns
         self._leases: dict[str, dict[str, float]] = defaultdict(dict)
         self._counters: dict[str, int] = defaultdict(int)
@@ -244,7 +298,11 @@ class InProcessBackend:
             cost = b.units * b.per_unit_ms
             if cost > b.window_ms:
                 return None, j, -1
-            new_tat = max(self._tat.get(b.key, now), now) + cost
+            old_rate = self._rates.get(b.key, b.per_unit_ms)
+            debt = max(0, self._tat.get(b.key, now) - now) / old_rate
+            self._tat[b.key] = now + debt * b.per_unit_ms
+            self._rates[b.key] = b.per_unit_ms
+            new_tat = self._tat[b.key] + cost
             if new_tat - now > b.window_ms:
                 return None, j, new_tat - now - b.window_ms
             tats.append(new_tat)
@@ -273,16 +331,44 @@ class InProcessBackend:
                     best_wait = gw
             if src is None:
                 return None, f"no_source:{first_fail}", best_wait
-        if cand.concurrency:
-            key, limit = cand.concurrency
+        pool_sources, pool_tats = [], []
+        for pool in cand.quota_pools:
+            selected, best_wait = None, -1
+            for i, bucket in enumerate(pool):
+                bt, _, bw = self._fit([bucket], now)
+                if bt is not None:
+                    selected = i
+                    pool_tats.append(bt[0])
+                    break
+                if bw >= 0 and (best_wait < 0 or bw < best_wait):
+                    best_wait = bw
+            if selected is None:
+                return None, "task_reserved", best_wait
+            pool_sources.append(selected)
+
+        def available(check):
+            key, limit = check
             leases = self._leases[key]
             for m in [m for m, exp in leases.items() if exp <= now]:
                 del leases[m]
-            if len(leases) >= limit:
-                return None, "busy", 50
-        return (tats, src, src_tats), score, 0
+            return len(leases) < limit
 
-    async def acquire(self, candidates, *, mode, rr_key, member, lease_ms):
+        checks = list(cand.concurrency_checks)
+        if cand.concurrency:
+            checks.append(cand.concurrency)
+        for check in checks:
+            if not available(check):
+                return None, "busy", 50
+        conc_sources = []
+        for pool in cand.concurrency_pools:
+            selected = next((i for i, check in enumerate(pool) if available(check)), None)
+            if selected is None:
+                return None, "task_reserved", 50 if pool else -1
+            conc_sources.append(selected)
+        return (tats, src, src_tats, pool_sources, pool_tats, conc_sources), score, 0
+
+    async def acquire(self, candidates, *, mode, rr_key, member, lease_ms,
+                      version_key=None, version=None):
         with self._lock:
             now = self._clock()
             order = list(range(len(candidates)))
@@ -298,7 +384,8 @@ class InProcessBackend:
                 if plan is not None:
                     if mode != "least":
                         self._commit(candidates[ci], plan, now, member, lease_ms)
-                        return AcquireResult(index=ci, source=plan[1])
+                        return AcquireResult(index=ci, source=plan[1],
+                                             pool_sources=tuple(plan[3]), concurrency_sources=tuple(plan[5]))
                     if best is None or a < best[1]:
                         best = (ci, a, plan)
                 else:
@@ -307,7 +394,8 @@ class InProcessBackend:
                         min_wait = b
             if best is not None:
                 self._commit(candidates[best[0]], best[2], now, member, lease_ms)
-                return AcquireResult(index=best[0], source=best[2][1])
+                return AcquireResult(index=best[0], source=best[2][1],
+                                     pool_sources=tuple(best[2][3]), concurrency_sources=tuple(best[2][5]))
             return AcquireResult(
                 index=None,
                 wait_ms=min_wait,
@@ -315,7 +403,7 @@ class InProcessBackend:
             )
 
     def _commit(self, cand, plan, now, member, lease_ms):
-        tats, src, src_tats = plan
+        tats, src, src_tats, pool_sources, pool_tats, conc_sources = plan
         for b, tat in zip(cand.buckets, tats):
             self._tat[b.key] = tat
         if src is not None:
@@ -323,19 +411,34 @@ class InProcessBackend:
                 self._tat[b.key] = tat
         if cand.concurrency:
             self._leases[cand.concurrency[0]][member] = now + lease_ms
+        for pool, i, tat in zip(cand.quota_pools, pool_sources, pool_tats):
+            self._tat[pool[i].key] = tat
+        for key, _ in cand.concurrency_checks:
+            self._leases[key][member] = now + lease_ms
+        for pool, i in zip(cand.concurrency_pools, conc_sources):
+            self._leases[pool[i][0]][member] = now + lease_ms
 
-    async def settle(self, adjustments, *, concurrency, usage):
+    async def settle(self, adjustments, *, concurrency, usage, concurrency_keys=(), member="",
+                     settlement_key=None):
         with self._lock:
             now = self._clock()
+            while self._settled_expiry and self._settled_expiry[0][0] <= now:
+                _, expired = self._settled_expiry.popleft()
+                self._settled.pop(expired, None)
+            if settlement_key and settlement_key in self._settled:
+                return
             for a in adjustments:
                 tat = self._tat.get(a.key, now)
+                rate = self._rates.get(a.key, a.per_unit_ms)
                 if a.delta_units < 0:
-                    tat = max(now, tat + a.delta_units * a.per_unit_ms)
+                    tat = max(now, tat + a.delta_units * rate)
                 else:
-                    tat = max(tat, now) + a.delta_units * a.per_unit_ms
+                    tat = max(tat, now) + a.delta_units * rate
                 self._tat[a.key] = tat
             if concurrency:
                 self._leases[concurrency[0]].pop(concurrency[1], None)
+            for key in concurrency_keys:
+                self._leases[key].pop(member, None)
             if usage:
                 for key, _ttl in usage.rollup_keys:
                     for f, v in usage.fields.items():
@@ -343,11 +446,40 @@ class InProcessBackend:
                             self._hashes[key][f] += v
                 if usage.index:
                     self._sets[usage.index[0]].add(usage.index[1])
+                for key, value in usage.extra_indexes:
+                    self._sets[key].add(value)
                 if usage.stream:
                     key, maxlen, entry = usage.stream
                     stream = self._streams[key]
                     stream.append(dict(entry))
                     del stream[:-maxlen]
+            if settlement_key:
+                self._settled[settlement_key] = now + 3600000
+                self._settled_expiry.append((now + 3600000, settlement_key))
+
+    async def renew(self, keys, member, lease_ms):
+        with self._lock:
+            now = self._clock()
+            if any(self._leases[key].get(member, 0) <= now for key in keys):
+                return False
+            for key in keys:
+                self._leases[key][member] = now + lease_ms
+            return True
+
+    async def observe(self, key, member, data, ttl_ms=30000):
+        with self._lock:
+            if data is None:
+                self._observations[key].pop(member, None)
+            else:
+                self._observations[key][member] = (self._clock() + ttl_ms, dict(data))
+
+    async def observations(self, key):
+        with self._lock:
+            now = self._clock()
+            entries = self._observations[key]
+            for member in [m for m, (expiry, _) in entries.items() if expiry <= now]:
+                del entries[member]
+            return [dict(data) for _, data in entries.values()]
 
     async def cooldown(self, key, ms):
         with self._lock:

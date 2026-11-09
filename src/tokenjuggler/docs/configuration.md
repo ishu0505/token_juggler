@@ -15,7 +15,7 @@ variables.
 | `accounts` | required | Provider credentials, by name. |
 | `models` | required | Logical models and their deployments. |
 | `estimation` | see below | How payloads become a token estimate before the call. |
-| `projects` | `{}` | Per-project caps and reservations. |
+| `projects` | `{}` | Deployment fractions plus absolute project/task budgets. |
 
 ## `defaults`
 
@@ -124,3 +124,26 @@ Fractions of each deployment's limits. See the
 
 Validation: reserves per deployment sum to at most 1.0; `reserve <= cap`; project
 deployment ids must exist.
+
+## Absolute project and task budgets
+
+Alongside deployment percentage `cap`/`reserve`, `projects.<name>.limits` accepts
+`Limits` across **all** routes and models. `projects.<name>.tasks.<task_id>` accepts:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `limits` | `{}` | Independent absolute ceilings (RPM/TPM/concurrency and all other limit kinds) |
+| `reserve` | `{}` | Absolute dedicated units from project limits; requires corresponding positive parent limits |
+| `lend_idle` | `false` | Let other tasks/untagged calls borrow unused reserves |
+| `enabled` | `true` | Set false to pause new/pending calls; running calls finish |
+
+Task IDs allow letters, digits, `_`, `.` and `-`. Reserve totals for enabled tasks
+must fit the project limit of each kind. A task reserve cannot exceed a positive
+task ceiling. Zero or blank ceilings mean unlimited; **zero is not pause**. All
+limits reject negative values. Rate budgets use defaults.window/headroom;
+concurrency counts whole calls. Account concurrency is enforced across deployments.
+
+Task budgets are shared across replicas and fallback routes; job IDs do not affect
+allocation. See [management and task budgets](management-and-deployment.md) for a
+complete example, conditional task selection, native SDK context and live-change
+semantics. A central client with refresh_seconds=0 still checks before admission.

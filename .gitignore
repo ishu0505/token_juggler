@@ -216,3 +216,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# >>> agent-kit (managed by install.sh; edit SHARE in .agents/agent-kit.conf)
+.claude/settings.local.json
+.claude/*.local.*
+CLAUDE.local.md
+# <<< agent-kit

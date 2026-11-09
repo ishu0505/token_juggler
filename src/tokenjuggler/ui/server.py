@@ -17,6 +17,9 @@ from __future__ import annotations
 
 import logging
 import os
+import time
+from contextlib import asynccontextmanager
+from datetime import timedelta
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -27,6 +30,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ValidationError
 
 from tokenjuggler.central import CentralConfig, ConfigError
+from tokenjuggler.limiter import RedisBackend
 from tokenjuggler.registry import Registry
 from tokenjuggler.settings import (
     LIMIT_KINDS,
@@ -39,6 +43,7 @@ from tokenjuggler.settings import (
     WireApi,
 )
 from tokenjuggler.templates import TEMPLATES, read_template
+from tokenjuggler.tracking import Tracker
 from tokenjuggler.types import Capability
 
 # Which account fields each provider uses, and the env var names we suggest.
@@ -60,6 +65,8 @@ DOCS = [
     ("app-developer", "Developer on a shared setup"),
     ("platform-admin", "Platform admin"),
     ("architecture", "Architecture"),
+    ("management-and-deployment", "Management and task budgets"),
+    ("management-and-deployment", "Management and deployment"),
     ("configuration", "Config reference"),
 ]
 
@@ -138,6 +145,7 @@ def analyze(raw: dict, environ: dict[str, str] | None = None) -> dict:
                           "projects": rows})
     out["projects_split"] = split
     out["deployment_ids"] = config.deployment_ids()
+    out["tasks"] = {name: p.tasks for name, p in config.projects.items()}
     return out
 
 
@@ -159,7 +167,18 @@ def create_app(
 ) -> FastAPI:
     """`config_path` is the one file the UI may write. With `central`, the UI
     loads from and publishes to Redis instead (and can still save a copy)."""
-    app = FastAPI(title="tokenjuggler config", docs_url=None, redoc_url=None)
+    local_backend = None
+    local_url = None
+
+    @asynccontextmanager
+    async def lifespan(app):
+        try:
+            yield
+        finally:
+            if local_backend:
+                await local_backend.close()
+
+    app = FastAPI(title="tokenjuggler config", docs_url=None, redoc_url=None, lifespan=lifespan)
     path = Path(config_path).resolve() if config_path else None
 
     @app.get("/", response_class=HTMLResponse)
@@ -214,6 +233,48 @@ def create_app(
             text = path.read_text()
             return {"yaml": text, "raw": parse_yaml(text), "exists": True}
         return {"yaml": "", "raw": None, "exists": False}
+
+    @app.get("/api/runtime")
+    async def runtime(project: str | None = None) -> dict:
+        nonlocal local_backend, local_url
+        if central:
+            backend = RedisBackend(central._redis)
+            namespace, version = central.namespace, await central.version()
+        else:
+            if path is None or not path.exists():
+                return {"available": False, "reason": "No configuration has been saved."}
+            config = Config.model_validate(parse_yaml(path.read_text()))
+            namespace, version = config.namespace, None
+            env = os.environ if environ is None else environ
+            url = config.redis.url or env.get(config.redis.url_env or "")
+            if not url:
+                return {"available": False,
+                        "reason": "Connect the UI and applications to the same Redis to view runtime activity."}
+            if local_backend is None or local_url != url:
+                if local_backend:
+                    await local_backend.close()
+                local_backend = RedisBackend.from_url(url)
+                local_url = url
+            backend = local_backend
+        try:
+            calls = await backend.observations(f"{{{namespace}}}:runtime:calls")
+            workers = await backend.observations(f"{{{namespace}}}:runtime:workers")
+            if project is not None:
+                calls = [c for c in calls if c.get("project") == project]
+                workers = [w for w in workers if w.get("project") == project]
+            for call in calls:
+                call["elapsed_seconds"] = round(time.time() - call["started_at"], 1)
+            for worker in workers:
+                worker["stale"] = version is not None and worker.get("config_version") != version
+            tracker = Tracker(backend, namespace)
+            return {"available": True, "namespace": namespace, "published_version": version,
+                    "active": [c for c in calls if c["state"] == "active"],
+                    "waiting": [c for c in calls if c["state"] == "waiting"],
+                    "workers": workers,
+                    "usage": await tracker.usage(project=project, since=timedelta(hours=24)),
+                    "task_usage": await tracker.usage(project=project, since=timedelta(hours=24), by_task=True)}
+        except Exception as exc:
+            raise HTTPException(503, f"Runtime data unavailable ({type(exc).__name__})") from exc
 
     @app.get("/api/template/{name}")
     async def template(name: str) -> dict:

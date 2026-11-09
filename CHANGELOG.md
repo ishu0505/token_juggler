@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/) (while at 0.x, minor versions may break).
 
+## [Unreleased]
+
+### Added
+- Absolute project and task request/token/concurrency budgets shared across routes
+  and replicas, optional task reservations/borrowing, and coroutine-local task/job
+  context for unified and native SDK calls.
+- Tasks and Runtime UI tabs: policy editing, active/waiting calls, project/task
+  usage and worker configuration-version visibility.
+- Expiring runtime observations, renewed concurrency leases and idempotent
+  settlement cleanup.
+
+### Changed
+- Central calls verify the published version before admission; waiting calls
+  refresh/re-plan. `refresh_seconds=0` now disables idle polling rather than
+  pinning admission to an old version.
+- Live rate changes retain outstanding quota units; older holds reconcile at the
+  current rate. Negative limits are rejected.
+- Native streams retain concurrency until exhaustion/close/error; cancellation
+  releases every scope and unknown usage remains conservatively reserved.
+- Management/configuration/application guides document task allocation, live
+  reductions, estimated stream usage and the package/admin-service architecture.
+
 ## [0.1.0] - 2026-09-27
 
 First release.

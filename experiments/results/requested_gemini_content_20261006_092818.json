@@ -1,0 +1,31 @@
+{
+  "max_generation_requests": 1,
+  "output_cap_per_request": 32,
+  "automatic_retries": false,
+  "result": {
+    "model": "gemini-3.6-flash",
+    "provider": "google",
+    "model_id": "gemini-3.6-flash",
+    "output_cap": 32,
+    "checks": {
+      "tpm_blocks_without_api_call": true,
+      "provider_generated_expected_text": true,
+      "rpm_blocks_without_second_api_call": true,
+      "task_job_tracking_and_cleanup": true
+    },
+    "wire_api": "genai_generate_content",
+    "response": {
+      "text": "OK",
+      "usage": {
+        "input_tokens": 5,
+        "output_tokens": 1,
+        "reasoning_tokens": 0,
+        "cached_input_tokens": 0
+      },
+      "truncated": false,
+      "latency_ms": 1582.9390409999178
+    },
+    "status": "passed",
+    "elapsed_seconds": 1.584
+  }
+}

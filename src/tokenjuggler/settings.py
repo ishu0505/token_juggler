@@ -88,15 +88,15 @@ LIMIT_KINDS: dict[str, tuple[int, Literal["requests", "input", "output", "total"
 class Limits(_Strict):
     """Quota ceilings. Unset means no limit of that kind; 0 also disables."""
 
-    rps: int | None = None
-    rpm: int | None = None
-    rph: int | None = None
-    rpd: int | None = None
-    input_tpm: int | None = None
-    output_tpm: int | None = None
-    tpm: int | None = None
-    tpd: int | None = None
-    max_concurrent: int | None = None
+    rps: int | None = Field(default=None, ge=0)
+    rpm: int | None = Field(default=None, ge=0)
+    rph: int | None = Field(default=None, ge=0)
+    rpd: int | None = Field(default=None, ge=0)
+    input_tpm: int | None = Field(default=None, ge=0)
+    output_tpm: int | None = Field(default=None, ge=0)
+    tpm: int | None = Field(default=None, ge=0)
+    tpd: int | None = Field(default=None, ge=0)
+    max_concurrent: int | None = Field(default=None, ge=0)
 
     def merged(self, override: Limits | None) -> Limits:
         """`override`'s explicitly-set fields win over ours."""
@@ -243,6 +243,15 @@ class ProjectQuota(_Strict):
         return self
 
 
+class TaskPolicy(_Strict):
+    """Absolute ceilings and optional dedicated capacity within one project."""
+
+    limits: Limits = Field(default_factory=Limits)
+    reserve: Limits = Field(default_factory=Limits)
+    lend_idle: bool = False
+    enabled: bool = True
+
+
 class ProjectConfig(ProjectQuota):
     """Quota fractions for every deployment, overridable per deployment id.
 
@@ -252,6 +261,29 @@ class ProjectConfig(ProjectQuota):
 
     share: float | None = Field(default=None, gt=0, le=1)
     deployments: dict[str, float | ProjectQuota] = Field(default_factory=dict)
+    # Absolute budgets across ALL deployments and fallback models.
+    limits: Limits = Field(default_factory=Limits)
+    tasks: dict[str, TaskPolicy] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_task_reserves(self) -> ProjectConfig:
+        import re
+
+        for name in self.tasks:
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+                raise ValueError(f"invalid task id {name!r}: use letters, digits, _, . or -")
+        for kind in [*LIMIT_KINDS, "max_concurrent"]:
+            total = 0
+            for name, task in self.tasks.items():
+                reserved = getattr(task.reserve, kind) or 0
+                ceiling = getattr(task.limits, kind)
+                if reserved and ceiling and reserved > ceiling:
+                    raise ValueError(f"task {name!r}: {kind} reserve exceeds its limit")
+                total += reserved if task.enabled else 0
+            parent = getattr(self.limits, kind)
+            if total and (not parent or total > parent):
+                raise ValueError(f"task {kind} reserves need a project limit >= {total}")
+        return self
 
     @model_validator(mode="after")
     def _share_is_cap(self) -> ProjectConfig:

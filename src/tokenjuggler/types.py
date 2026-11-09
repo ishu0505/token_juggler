@@ -91,6 +91,8 @@ class Request:
     # Sent only when set: reasoning models reject an explicit temperature.
     temperature: float | None = None
     job_id: str | None = None
+    task_id: str | None = None
+    runtime: Any = field(default=None, repr=False)
 
     def required_capabilities(self) -> set[Capability]:
         caps = {Capability.TEXT}

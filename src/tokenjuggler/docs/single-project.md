@@ -197,3 +197,18 @@ the latest individual calls. For long-term storage, pass `on_call=` to `TokenJug
   provider counts strictly per rolling window, set `window: sliding`.
 * **Latency budget:** tokenjuggler adds ~1-4 ms per call (two Redis round trips).
   Keep Redis in the same region as your app.
+
+## Live management and task budgets for one project
+
+Saving YAML in the local UI does not reload existing `from_config()` clients. For
+live changes, publish that same configuration to Redis and use
+`await TokenJuggler.connect(project="myapp")`, even when there is only one project.
+Use `tokenjuggler --central ui` for live configuration and the Runtime dashboard.
+The local-file UI can display shared Redis activity, but still only saves a file.
+
+Configure workloads under `projects.myapp.tasks`, then pass `task_id=` to generate
+or use `with tj.task("workload", job_id="execution-id"):` around native SDK calls.
+Without Redis, limits are per client/backend process and the separate UI cannot
+observe that in-memory state. With multiple workers, share Redis and a namespace.
+See [the management guide](management-and-deployment.md) for the schema, API,
+reserves, borrowing and live reductions.

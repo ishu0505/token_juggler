@@ -14,6 +14,7 @@ and fallback models, and tracks tokens, cost and latency.
 | The **platform owner/admin** running tokenjuggler for several projects | Central config in Redis, per-project quotas | [platform-admin.md](platform-admin.md) |
 | Anyone looking up a config field | - | [configuration.md](configuration.md) |
 | Anyone wondering how it works inside | - | [architecture.md](architecture.md) |
+| Planning a hosted UI, task budgets or cloud deployment | Live dashboard, workload policies and operational guidance | [management-and-deployment.md](management-and-deployment.md) |
 
 Creating a config: `tokenjuggler init` writes a starter file (`minimal`, `full` or
 `central`), and `tokenjuggler ui` opens a local web page to edit it with live
