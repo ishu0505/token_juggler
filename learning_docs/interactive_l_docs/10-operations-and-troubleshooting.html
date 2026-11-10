@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- agent-kit: interactive from=10-operations-and-troubleshooting.agentk.md source_commit=f614752425d9f096f848c3971f3f512c004b9cf7 built=2026-11-10 -->
+<title>Run workers, diagnose failures, and recover state · tokenjuggler</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style>
+</head><body><main>
+<nav class="top" aria-label="Pages"><a href="index.html">All interactive docs</a> <a href="09-admin-ui-and-runtime.html">Previous</a> <a href="11-tests-experiments-and-development.html">Next</a> <a href="../10-operations-and-troubleshooting.agentk.md">Text version</a></nav>
+<header><h1>Run workers, diagnose failures, and recover state</h1><p class="meta">tokenjuggler · source f614752425d9 · built 2026-11-10</p><p>Operate tokenjuggler as part of each application. Share Redis when replicas share provider quota.
+Observe routing failures, waits, usage estimates, and worker versions separately.
+The repository supplies a management UI and CLI, but not a complete production hosting stack.</p></header>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#example">Concrete example</a></li><li><a href="#map">The parts</a></li><li><a href="#flow">Follow the example</a></li><li><a href="#details">How the parts work</a></li><li><a href="#failures">When it fails</a></li><li><a href="#code">Code references</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+<section id="example"><h2>A concrete example</h2><p>These invented diagnostics assume the tutorial namespace has already been published:</p>
+<pre><code class="language-sh">uv run tokenjuggler --central --namespace tutorial --project tutorial-app check
+uv run tokenjuggler --central --namespace tutorial projects
+uv run tokenjuggler --central --namespace tutorial usage --all --since 24h
+uv run tokenjuggler --namespace tutorial config show
+uv run tokenjuggler --namespace tutorial config pull -o tutorial-recovery.yaml
+</code></pre>
+<p>Use <code>usage --granularity day --since 30d</code> for older retained daily totals. A 30-day hourly query cannot recover expired hourly buckets.
+These commands do not send generation calls. <code>verify</code> is a separate, explicitly live diagnostic.</p></section>
+<section id="map"><h2>The parts</h2><p>Choose a part to read its role and code reference.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="parts"><defs><marker id="arrow-parts" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Choose matching shared state"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Choose matching shared</text><text x="100" y="61" text-anchor="middle">state</text></g><g data-node="n1" aria-label="Inspect route readiness"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Inspect route readiness</text></g><g data-node="n2" aria-label="Separate waits from provider errors"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Separate waits from</text><text x="500" y="61" text-anchor="middle">provider errors</text></g><g data-node="n3" aria-label="Inspect accounting and versions"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Inspect accounting and</text><text x="500" y="191" text-anchor="middle">versions</text></g><g data-node="n4" aria-label="Correct and publish settings"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Correct and publish</text><text x="300" y="191" text-anchor="middle">settings</text></g><g data-node="n5" aria-label="Shut down cleanly"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Shut down cleanly</text></g><path class="arrow" style="marker-end:url(#arrow-parts)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M210,185 L190,185"/></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Choose matching shared state</strong><p>Each replica connects to the same Redis and namespace, with the intended project and its own provider credential environment. Code: <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a></p></template><template data-info="n1"><strong>Inspect route readiness</strong><p><code>cmd_check()</code> lists disabled or unavailable deployments and missing SDK/credential reasons. Code: <a href="../../src/tokenjuggler/cli.py#L70">src/tokenjuggler/cli.py:70</a></p></template><template data-info="n2"><strong>Separate waits from provider errors</strong><p>Router exceptions carry attempts; successful responses include queue, limiter, provider, and settlement timings. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a></p></template><template data-info="n3"><strong>Inspect accounting and versions</strong><p>Usage queries read retained rollups. Runtime observations compare worker versions with the published version. Code: <a href="../../src/tokenjuggler/ui/server.py#L162">src/tokenjuggler/ui/server.py:162</a></p></template><template data-info="n4"><strong>Correct and publish settings</strong><p>Validated push updates central configuration; expected-version checks protect concurrent edits. Code: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a></p></template><template data-info="n5"><strong>Shut down cleanly</strong><p><code>aclose()</code> stops polling/heartbeats and closes streams, native SDKs, adapters, runtime observations, and the backend. Code: <a href="../../src/tokenjuggler/client.py#L298">src/tokenjuggler/client.py:298</a></p></template></div></section>
+<section id="flow"><h2>Follow the example</h2><p>This is an invented local simulation. Next and Play show each step; they do not call providers or Redis.</p><div class="card" data-stepper><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="steps"><defs><marker id="arrow-steps" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Choose matching shared state"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Choose matching shared</text><text x="100" y="61" text-anchor="middle">state</text></g><g data-node="n1" aria-label="Inspect route readiness"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Inspect route readiness</text></g><g data-node="n2" aria-label="Separate waits from provider errors"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Separate waits from</text><text x="500" y="61" text-anchor="middle">provider errors</text></g><g data-node="n3" aria-label="Inspect accounting and versions"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Inspect accounting and</text><text x="500" y="191" text-anchor="middle">versions</text></g><g data-node="n4" aria-label="Correct and publish settings"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Correct and publish</text><text x="300" y="191" text-anchor="middle">settings</text></g><g data-node="n5" aria-label="Shut down cleanly"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Shut down cleanly</text></g><path class="arrow" style="marker-end:url(#arrow-steps)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M210,185 L190,185"/></svg></figure><div class="step" data-title="Choose matching shared state" data-hot="n0"><p>Each replica connects to the same Redis and namespace, with the intended project and its own provider credential environment. Code: <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a></p><p><strong>Invented example state:</strong> <code>Workers: same Redis + tutorial</code></p></div><div class="step" data-title="Inspect route readiness" data-hot="n1"><p><code>cmd_check()</code> lists disabled or unavailable deployments and missing SDK/credential reasons. Code: <a href="../../src/tokenjuggler/cli.py#L70">src/tokenjuggler/cli.py:70</a></p><p><strong>Invented example state:</strong> <code>Readiness: credential available</code></p></div><div class="step" data-title="Separate waits from provider errors" data-hot="n2"><p>Router exceptions carry attempts; successful responses include queue, limiter, provider, and settlement timings. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a></p><p><strong>Invented example state:</strong> <code>Symptom: quota wait, no HTTP error</code></p></div><div class="step" data-title="Inspect accounting and versions" data-hot="n3"><p>Usage queries read retained rollups. Runtime observations compare worker versions with the published version. Code: <a href="../../src/tokenjuggler/ui/server.py#L162">src/tokenjuggler/ui/server.py:162</a></p><p><strong>Invented example state:</strong> <code>Compare: worker v7 / published v8</code></p></div><div class="step" data-title="Correct and publish settings" data-hot="n4"><p>Validated push updates central configuration; expected-version checks protect concurrent edits. Code: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a></p><p><strong>Invented example state:</strong> <code>Publish: valid corrected policy</code></p></div><div class="step" data-title="Shut down cleanly" data-hot="n5"><p><code>aclose()</code> stops polling/heartbeats and closes streams, native SDKs, adapters, runtime observations, and the backend. Code: <a href="../../src/tokenjuggler/client.py#L298">src/tokenjuggler/client.py:298</a></p><p><strong>Invented example state:</strong> <code>Shutdown: streams and pools closed</code></p></div></div></section>
+<section id="details"><h2>How the parts work</h2><h3 id="failure-symptoms-and-next-checks">Failure symptoms and next checks</h3>
+<ul>
+<li>No usable route: run <code>check</code> in the worker environment, then inspect provider IDs, missing SDKs, and credential variable names.</li>
+<li><code>NoCapableDeployment</code>: compare input parts and schema needs with each route's capabilities. Installing a credential cannot add unsupported input support.</li>
+<li><code>QuotaExceeded</code> with quiet providers: inspect project/task ceilings, reserved pools, strict output reservation size, and wait budget.</li>
+<li>Provider 429: check whether configured limits match real account limits and whether traffic outside tokenjuggler also consumes them. Inspect route cooldown.</li>
+<li><code>AllRoutesFailed</code>: read the attempts and repair auth, endpoint, model access, or provider outage causes.</li>
+<li>Native SDK 429: inspect its transport quota response and compatible routes; native failure shapes differ from unified exceptions.</li>
+<li>Worker behind published version: check Redis connectivity and reload logs. Disabling idle polling still leaves generation checks.</li>
+<li>Empty usage query: check namespace, project filter, granularity, retention, and whether attempts settled.</li>
+<li>Runtime unavailable: check that UI and applications use the same Redis/namespace; local memory cannot be read across processes.</li>
+</ul>
+<h3 id="connection-and-failure-boundaries">Connection and failure boundaries</h3>
+<p>Use a long-lived client to reuse pools. The default Redis connection limit is 512, configured by <code>RedisBackend.from_url()</code>.
+The Redis connection factory uses the ordinary asyncio Redis client. Cluster redirects and rotating cloud identity credentials need additional integration.
+The repo's cloud guide describes architectural portability, not verified deployments on every managed product.
+Actual VM/container/network, certificate, secret-manager, and Redis failover settings are not shown in this repo.</p>
+<p>Admission and settlement require Redis when using the shared backend. Failure does not safely grant local quota.
+If settlement fails after provider work, an exception can reach the caller even though provider work occurred.
+Retrying the whole user request can therefore repeat provider work; settlement deduplication protects a hold, not a user job.
+Lease renewal failure cancels a held local call or closes its stream rather than continuing without ownership.
+The package does not implement a durable work queue or crash-time replay of all unsettled attempts.</p>
+<h3 id="redis-recovery-and-storage-limits">Redis recovery and storage limits</h3>
+<p>Back up the central YAML outside Redis. <code>config pull</code> is one way to save its current text; version it through your normal process.
+If Redis loses state, central workers need a valid published config and quota debt/history may be gone.
+Do not clear accounting keys as a normal fix for blocked calls: doing so can create quota room that the provider does not have.
+Persistence, eviction policy, backup verification, and managed failover are deployment responsibilities, not configured by the library.
+Choose and test them against your own recovery requirements. No production recovery time is established by this repo.</p>
+<h3 id="logs-and-data-handling">Logs and data handling</h3>
+<p><code>utils/logger.py</code> installs a stream handler at INFO when a named logger has no handlers and disables propagation for that logger.
+Logs distinguish reload failures, unavailable routes, provider cooldowns, lost leases, and callback failures.
+Runtime data omits prompt payloads, but attempt records can include truncated provider error strings.
+Treat logs and application-owned sinks according to the information your provider errors may contain.</p></section>
+
+<section id="failures"><h2>When it fails</h2><div class="card" data-toggle><div data-state="Normal result"><p>The desired outcome is a diagnosis tied to one layer: readiness, quota, provider, configuration, observation, or external sink.
+Preserve the namespace, route, task, attempts, and timing context when investigating a failure.</p></div><div data-state="Failure and edge cases"><p>One worker can be healthy while another lacks credentials. A UI heartbeat does not prove provider access.
+A successful provider response does not prove settlement or an external sink succeeded.
+No measured latency guarantee, managed Redis recovery procedure, or deployed cloud identity setup is established by this learning set.</p></div></div></section>
+<section id="code"><h2>Where to read the code</h2><p>Source learning doc: <a href="../10-operations-and-troubleshooting.agentk.md">10-operations-and-troubleshooting.agentk.md</a>.</p><ol>
+<li><strong>Choose matching shared state.</strong> Each replica connects to the same Redis and namespace, with the intended project and its own provider credential environment. Code: <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a>.</li>
+<li><strong>Inspect route readiness.</strong> <code>cmd_check()</code> lists disabled or unavailable deployments and missing SDK/credential reasons. Code: <a href="../../src/tokenjuggler/cli.py#L70">src/tokenjuggler/cli.py:70</a>.</li>
+<li><strong>Separate waits from provider errors.</strong> Router exceptions carry attempts; successful responses include queue, limiter, provider, and settlement timings. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a>.</li>
+<li><strong>Inspect accounting and versions.</strong> Usage queries read retained rollups. Runtime observations compare worker versions with the published version. Code: <a href="../../src/tokenjuggler/ui/server.py#L162">src/tokenjuggler/ui/server.py:162</a>.</li>
+<li><strong>Correct and publish settings.</strong> Validated push updates central configuration; expected-version checks protect concurrent edits. Code: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a>.</li>
+<li><strong>Shut down cleanly.</strong> <code>aclose()</code> stops polling/heartbeats and closes streams, native SDKs, adapters, runtime observations, and the backend. Code: <a href="../../src/tokenjuggler/client.py#L298">src/tokenjuggler/client.py:298</a>.</li>
+</ol></section>
+<section id="quiz"><h2>Quiz</h2><p>Six questions: two easy, two medium, two hard. Choose an answer to reveal the explanation.</p><div id="quiz-list"></div><div id="score" aria-live="polite"><span>0 of 6 answered</span></div></section>
+</main><script type="application/json" id="quiz-data">[{"level": "easy", "q": "What must replicas share to enforce one quota?", "options": ["A separate full quota in each local backend", "The accounting Redis endpoint and namespace", "Only the browser that opened the management UI", "Only the text of the last provider response"], "answer": 1, "why": "Shared keys are the coordination point; separate local state is independent. src/tokenjuggler/limiter/__init__.py:106"}, {"level": "easy", "q": "Which diagnostic avoids a live generation call?", "options": ["Verifying a model against each provider", "Running the live limits example script", "Running the provider latency experiment", "Checking configured route readiness"], "answer": 3, "why": "check reads registry state; verify invokes adapters. src/tokenjuggler/cli.py:70"}, {"level": "medium", "q": "What should you inspect when providers are idle but admission blocks?", "options": ["Reservations, project/task limits, and the output cap", "Only the number of browser tabs open on the UI", "Only the number of tokens in historical SQL backups", "Only the provider URL spelling in the last response"], "answer": 0, "why": "Admission can block on internal scopes and reserved capacity before HTTPS. src/tokenjuggler/limiter/__init__.py:196"}, {"level": "medium", "q": "What happens after concurrency lease renewal fails?", "options": ["The request bypasses every remaining concurrency check", "The backend recreates expired ownership without checking", "The local held call stops or its stream closes", "The application publishes a new configuration automatically"], "answer": 2, "why": "The renewal loop fails closed rather than continuing without a slot. src/tokenjuggler/limiter/__init__.py:316"}, {"level": "hard", "q": "Why is clearing Redis counters a risky recovery shortcut?", "options": ["It asks the provider to cancel every running call", "It erases debt while provider quota may remain consumed", "It changes only UI colors and leaves all quota intact", "It preserves every old central version outside Redis"], "answer": 1, "why": "Accounting state cannot be discarded without changing admission behavior. src/tokenjuggler/limiter/lua/acquire.lua:1"}, {"level": "hard", "q": "Why can retrying a request after settlement failure duplicate work?", "options": ["A failed Redis call proves that no HTTPS request was sent", "Every job ID automatically deduplicates provider execution", "The callback transaction rolls back provider-side generation", "The provider may have completed before accounting failed"], "answer": 3, "why": "Provider work and Redis settlement are separate operations. src/tokenjuggler/router.py:182"}]</script>
+<script>
+(function () {
+  // Before / after toggles.
+  document.querySelectorAll("[data-toggle]").forEach(function (box) {
+    var states = Array.prototype.slice.call(box.querySelectorAll(":scope > [data-state]"));
+    if (!states.length) return;
+    var bar = document.createElement("div"); bar.className = "controls";
+    var buttons = states.map(function (state, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = state.getAttribute("data-state");
+      b.addEventListener("click", function () { show(i); }); bar.appendChild(b); return b;
+    });
+    box.insertBefore(bar, box.firstChild);
+    function show(i) {
+      states.forEach(function (s, j) { s.hidden = j !== i; buttons[j].setAttribute("aria-pressed", String(j === i)); });
+    }
+    show(0);
+  });
+
+  // Clickable diagrams: a [data-node] in the SVG shows <template data-info>
+  // with the same id in the card's .panel.
+  document.querySelectorAll("[data-explore]").forEach(function (box) {
+    var panel = box.querySelector(".panel"); if (!panel) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    function pick(node) {
+      nodes.forEach(function (n) { n.classList.toggle("on", n === node); });
+      var info = box.querySelector('template[data-info="' + node.getAttribute("data-node") + '"]');
+      panel.textContent = "";
+      if (info) panel.appendChild(info.content.cloneNode(true));
+    }
+    nodes.forEach(function (node) {
+      node.setAttribute("tabindex", "0"); node.setAttribute("role", "button");
+      node.addEventListener("click", function () { pick(node); });
+      node.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(node); } });
+    });
+  });
+
+  // Step-through. A step's data-hot lights those [data-node] parts of the
+  // card's diagram. Play walks through the steps by itself.
+  document.querySelectorAll("[data-stepper]").forEach(function (box) {
+    var steps = Array.prototype.slice.call(box.querySelectorAll(":scope > .step"));
+    if (!steps.length) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    var bar = document.createElement("div"); bar.className = "controls";
+    function button(text) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; bar.appendChild(b); return b; }
+    var prev = button("← Back"), next = button("Next →"), play = button("▶ Play");
+    var label = document.createElement("span"); label.className = "progress"; label.setAttribute("aria-live", "polite");
+    bar.appendChild(label);
+    box.insertBefore(bar, box.firstChild);
+    var at = 0, timer = null;
+    function show() {
+      steps.forEach(function (s, j) { s.classList.toggle("on", j === at); });
+      var hot = " " + (steps[at].getAttribute("data-hot") || "") + " ";
+      nodes.forEach(function (n) { n.classList.toggle("on", hot.indexOf(" " + n.getAttribute("data-node") + " ") >= 0); });
+      prev.disabled = at === 0; next.disabled = at === steps.length - 1;
+      label.textContent = "Step " + (at + 1) + " of " + steps.length + ": " + (steps[at].getAttribute("data-title") || "");
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; play.textContent = "▶ Play"; } }
+    prev.addEventListener("click", function () { stop(); if (at > 0) { at--; show(); } });
+    next.addEventListener("click", function () { stop(); if (at < steps.length - 1) { at++; show(); } });
+    play.addEventListener("click", function () {
+      if (timer) { stop(); return; }
+      if (at === steps.length - 1) at = 0;
+      play.textContent = "❚❚ Pause"; show();
+      timer = setInterval(function () { if (at < steps.length - 1) { at++; show(); } else { stop(); } }, 1800);
+    });
+    show();
+  });
+
+  // Quiz.
+  var data = [];
+  try { data = JSON.parse(document.getElementById("quiz-data").textContent); } catch (e) { data = []; }
+  var list = document.getElementById("quiz-list"), score = document.querySelector("#score span");
+  var answered = 0, right = 0, letters = "ABCD";
+  function update() { score.textContent = answered + " of " + data.length + " answered, " + right + " right"; }
+  data.forEach(function (item, n) {
+    var box = document.createElement("div"); box.className = "q";
+    var level = document.createElement("div"); level.className = "level " + item.level;
+    level.textContent = (n + 1) + " · " + item.level;
+    var ask = document.createElement("div"); ask.className = "ask"; ask.textContent = item.q;
+    var why = document.createElement("div"); why.className = "why";
+    box.appendChild(level); box.appendChild(ask);
+    var buttons = item.options.map(function (text, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "opt";
+      b.textContent = letters[i] + ". " + text;
+      b.addEventListener("click", function () {
+        if (box.classList.contains("done")) return;
+        box.classList.add("done"); answered++;
+        if (i === item.answer) right++;
+        b.classList.add(i === item.answer ? "right" : "wrong");
+        buttons[item.answer].classList.add("right");
+        why.textContent = (i === item.answer ? "Right. " : "Not quite: the answer is " + letters[item.answer] + ". ") + item.why;
+        update();
+      });
+      box.appendChild(b); return b;
+    });
+    box.appendChild(why); list.appendChild(box);
+  });
+  update();
+})();
+</script>
+</body></html>

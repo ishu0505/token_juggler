@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- agent-kit: interactive from=05-central-configuration-flow.agentk.md source_commit=f614752425d9f096f848c3971f3f512c004b9cf7 built=2026-11-10 -->
+<title>Publish configuration and follow live changes · tokenjuggler</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style>
+</head><body><main>
+<nav class="top" aria-label="Pages"><a href="index.html">All interactive docs</a> <a href="04-redis-and-quota-storage.html">Previous</a> <a href="06-projects-and-task-budgets.html">Next</a> <a href="../05-central-configuration-flow.agentk.md">Text version</a></nav>
+<header><h1>Publish configuration and follow live changes</h1><p class="meta">tokenjuggler · source f614752425d9 · built 2026-11-10</p><p>Central configuration lets workers share one published YAML document in Redis.
+An admin validates and publishes a version. Workers load it, check for changes, and rebuild their routing objects.
+Admission verifies the version again inside Redis. Already admitted work keeps its original accounting context.</p></header>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#example">Concrete example</a></li><li><a href="#map">The parts</a></li><li><a href="#flow">Follow the example</a></li><li><a href="#details">How the parts work</a></li><li><a href="#data">The data and its owners</a></li><li><a href="#failures">When it fails</a></li><li><a href="#code">Code references</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+<section id="example"><h2>A concrete example</h2><p>This invented sequence uses <code>demo.yaml</code> from chapter 01 after enabling shared Redis.
+Set <code>REDIS_URL</code> in the shell to the same reachable endpoint for the admin and workers.</p>
+<pre><code class="language-sh">uv run tokenjuggler --config demo.yaml check
+uv run tokenjuggler config push demo.yaml --by tutorial-admin
+uv run tokenjuggler --namespace tutorial config show
+uv run tokenjuggler --namespace tutorial config history
+uv run tokenjuggler --central --namespace tutorial --project tutorial-app check
+</code></pre>
+<p>In the application:</p>
+<pre><code class="language-python">tj = await TokenJuggler.connect(namespace=&quot;tutorial&quot;, project=&quot;tutorial-app&quot;)
+try:
+    result = await tj.generate(&quot;demo&quot;, &quot;Name one planet.&quot;, max_output_tokens=32)
+finally:
+    await tj.aclose()
+</code></pre>
+<p>The push command takes its namespace from the YAML. Other central commands need the matching <code>--namespace</code>.</p></section>
+<section id="map"><h2>The parts</h2><p>Choose a part to read its role and code reference.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="parts"><defs><marker id="arrow-parts" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Validate and fingerprint"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Validate and</text><text x="100" y="61" text-anchor="middle">fingerprint</text></g><g data-node="n1" aria-label="Publish atomically"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Publish atomically</text></g><g data-node="n2" aria-label="Connect a worker"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Connect a worker</text></g><g data-node="n3" aria-label="Reload changed configuration"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Reload changed</text><text x="500" y="191" text-anchor="middle">configuration</text></g><g data-node="n4" aria-label="Verify admission version"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Verify admission</text><text x="300" y="191" text-anchor="middle">version</text></g><g data-node="n5" aria-label="Keep the original hold"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Keep the original hold</text></g><path class="arrow" style="marker-end:url(#arrow-parts)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M210,185 L190,185"/></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Validate and fingerprint</strong><p><code>CentralConfig.push()</code> parses YAML, checks its namespace, and computes its SHA-256. Code: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a></p></template><template data-info="n1"><strong>Publish atomically</strong><p>The embedded <code>_PUSH</code> Lua compares an optional expected version, increments version, writes the hash, and trims history. Code: <a href="../../src/tokenjuggler/central.py#L1">src/tokenjuggler/central.py:1</a></p></template><template data-info="n2"><strong>Connect a worker</strong><p><code>TokenJuggler.connect()</code> fetches YAML, constructs the client, records version, and starts heartbeat/polling tasks. Code: <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a></p></template><template data-info="n3"><strong>Reload changed configuration</strong><p><code>reload_config()</code> fetches a changed version. <code>_apply_config()</code> builds registry, limiter, tracker, and router objects. Code: <a href="../../src/tokenjuggler/client.py#L157">src/tokenjuggler/client.py:157</a></p></template><template data-info="n4"><strong>Verify admission version</strong><p>The acquire script refuses mismatched versions before reserving a route. The client refreshes and retries admission. Code: <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a></p></template><template data-info="n5"><strong>Keep the original hold</strong><p>An admitted attempt uses the limiter and hold that reserved its buckets, even when new calls use newer settings. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a></p></template></div></section>
+<section id="flow"><h2>Follow the example</h2><p>This is an invented local simulation. Next and Play show each step; they do not call providers or Redis.</p><div class="card" data-stepper><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="steps"><defs><marker id="arrow-steps" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Validate and fingerprint"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Validate and</text><text x="100" y="61" text-anchor="middle">fingerprint</text></g><g data-node="n1" aria-label="Publish atomically"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Publish atomically</text></g><g data-node="n2" aria-label="Connect a worker"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Connect a worker</text></g><g data-node="n3" aria-label="Reload changed configuration"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Reload changed</text><text x="500" y="191" text-anchor="middle">configuration</text></g><g data-node="n4" aria-label="Verify admission version"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Verify admission</text><text x="300" y="191" text-anchor="middle">version</text></g><g data-node="n5" aria-label="Keep the original hold"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Keep the original hold</text></g><path class="arrow" style="marker-end:url(#arrow-steps)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M210,185 L190,185"/></svg></figure><div class="step" data-title="Validate and fingerprint" data-hot="n0"><p><code>CentralConfig.push()</code> parses YAML, checks its namespace, and computes its SHA-256. Code: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a></p><p><strong>Invented example state:</strong> <code>Draft: namespace=tutorial</code></p></div><div class="step" data-title="Publish atomically" data-hot="n1"><p>The embedded <code>_PUSH</code> Lua compares an optional expected version, increments version, writes the hash, and trims history. Code: <a href="../../src/tokenjuggler/central.py#L1">src/tokenjuggler/central.py:1</a></p><p><strong>Invented example state:</strong> <code>Published: version=7</code></p></div><div class="step" data-title="Connect a worker" data-hot="n2"><p><code>TokenJuggler.connect()</code> fetches YAML, constructs the client, records version, and starts heartbeat/polling tasks. Code: <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a></p><p><strong>Invented example state:</strong> <code>Worker loaded: version=7</code></p></div><div class="step" data-title="Reload changed configuration" data-hot="n3"><p><code>reload_config()</code> fetches a changed version. <code>_apply_config()</code> builds registry, limiter, tracker, and router objects. Code: <a href="../../src/tokenjuggler/client.py#L157">src/tokenjuggler/client.py:157</a></p><p><strong>Invented example state:</strong> <code>Admin publishes: version=8</code></p></div><div class="step" data-title="Verify admission version" data-hot="n4"><p>The acquire script refuses mismatched versions before reserving a route. The client refreshes and retries admission. Code: <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a></p><p><strong>Invented example state:</strong> <code>Old v7 admission: stale</code></p></div><div class="step" data-title="Keep the original hold" data-hot="n5"><p>An admitted attempt uses the limiter and hold that reserved its buckets, even when new calls use newer settings. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a></p><p><strong>Invented example state:</strong> <code>Running v7 hold: original sources</code></p></div></div></section>
+<section id="details"><h2>How the parts work</h2><h3 id="editing-conflict-protection-and-rollback">Editing, conflict protection, and rollback</h3>
+<p>Use <code>config pull -o current.yaml</code> to save the published text. Edit it, inspect <code>config show</code>, and push with <code>--expect-version N</code>.
+That option compares the version inside the publish script. A conflict raises <code>ConfigError</code>; pull the newer text and reapply your edit.
+An identical YAML hash normally returns the existing version without republishing. It is not a new edit.
+History retains the last 20 publications, including YAML. <code>config rollback N</code> republishes that old YAML as a new version.
+It does not rewind quota counters or rewrite historical usage.</p>
+<h3 id="what-workers-observe">What workers observe</h3>
+<p>Idle polling defaults to 30 seconds. <code>refresh_seconds=0</code> disables that background poll, but generation still reloads and admission still checks the version.
+The client rebuilds its configuration-dependent objects together after parsing succeeds.
+Waiting unified calls catch <code>ConfigChanged</code>, reload, validate the task again, and retry within the remaining wait budget.
+Native generation has its own version-change retry loop. Old admitted attempts retain their snapshot.
+Central state is shared; provider credentials remain in each worker's environment.</p>
+<h3 id="rate-reductions-and-pauses">Rate reductions and pauses</h3>
+<p>Admission converts outstanding time debt to the latest rate instead of starting an empty bucket.
+An old hold's refund uses the latest stored per-unit rate. Lower concurrency leaves running attempts alone and blocks new ones until enough slots free.
+Removing or pausing a task rejects new/waiting work after refresh; it does not cancel already admitted work.
+A malformed publication written directly to Redis can leave the old configuration object loaded while preventing new admissions.
+Use validated publication paths rather than editing the Redis hash by hand.</p></section>
+<section id="data"><h2>The data and its owners</h2><p>Click a record family to see its fields, writer, reader, and relationships. Related key names and identities connect these records; no SQL foreign keys are enforced.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 130" role="img" aria-label="records"><defs><marker id="arrow-records" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Published config"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Published config</text></g><g data-node="n1" aria-label="History"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">History</text></g><g data-node="n2" aria-label="Worker snapshot"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Worker snapshot</text></g></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Published config</strong><p>Hash: version, yaml, sha256, updated_at, updated_by. CentralConfig.push writes it; connect/reload reads it. Sources: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a>, <a href="../../src/tokenjuggler/central.py#L1">src/tokenjuggler/central.py:1</a>, <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a>, <a href="../../src/tokenjuggler/client.py#L157">src/tokenjuggler/client.py:157</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>.</p></template><template data-info="n1"><strong>History</strong><p>List of the newest 20 publications. Push adds entries; history/rollback reads them. One namespace has many versions. Sources: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a>, <a href="../../src/tokenjuggler/central.py#L1">src/tokenjuggler/central.py:1</a>, <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a>, <a href="../../src/tokenjuggler/client.py#L157">src/tokenjuggler/client.py:157</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>.</p></template><template data-info="n2"><strong>Worker snapshot</strong><p>In-process registry/limiter/tracker/router and loaded version. _apply_config builds; admitted attempts keep their original context. Sources: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a>, <a href="../../src/tokenjuggler/central.py#L1">src/tokenjuggler/central.py:1</a>, <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a>, <a href="../../src/tokenjuggler/client.py#L157">src/tokenjuggler/client.py:157</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>.</p></template></div></section>
+<section id="failures"><h2>When it fails</h2><div class="card" data-toggle><div data-state="Normal result"><p>The published hash includes <code>version</code>, <code>yaml</code>, <code>sha256</code>, <code>updated_at</code>, and <code>updated_by</code>.
+Workers expose their loaded version in runtime observations. A newer admin version does not mean every running call has switched configuration.</p></div><div data-state="Failure and edge cases"><p>An empty namespace causes <code>connect()</code> to raise <code>ConfigError</code> with a publish instruction.
+Wrong namespace or invalid YAML is refused through supported publishing APIs.
+Polling errors are logged, but this does not guarantee that later generation can proceed with stale configuration.
+The system has no simultaneous cutover of all in-flight work.</p></div></div></section>
+<section id="code"><h2>Where to read the code</h2><p>Source learning doc: <a href="../05-central-configuration-flow.agentk.md">05-central-configuration-flow.agentk.md</a>.</p><ol>
+<li><strong>Validate and fingerprint.</strong> <code>CentralConfig.push()</code> parses YAML, checks its namespace, and computes its SHA-256. Code: <a href="../../src/tokenjuggler/central.py#L71">src/tokenjuggler/central.py:71</a>.</li>
+<li><strong>Publish atomically.</strong> The embedded <code>_PUSH</code> Lua compares an optional expected version, increments version, writes the hash, and trims history. Code: <a href="../../src/tokenjuggler/central.py#L1">src/tokenjuggler/central.py:1</a>.</li>
+<li><strong>Connect a worker.</strong> <code>TokenJuggler.connect()</code> fetches YAML, constructs the client, records version, and starts heartbeat/polling tasks. Code: <a href="../../src/tokenjuggler/client.py#L114">src/tokenjuggler/client.py:114</a>.</li>
+<li><strong>Reload changed configuration.</strong> <code>reload_config()</code> fetches a changed version. <code>_apply_config()</code> builds registry, limiter, tracker, and router objects. Code: <a href="../../src/tokenjuggler/client.py#L157">src/tokenjuggler/client.py:157</a>.</li>
+<li><strong>Verify admission version.</strong> The acquire script refuses mismatched versions before reserving a route. The client refreshes and retries admission. Code: <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>.</li>
+<li><strong>Keep the original hold.</strong> An admitted attempt uses the limiter and hold that reserved its buckets, even when new calls use newer settings. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>.</li>
+</ol></section>
+<section id="quiz"><h2>Quiz</h2><p>Six questions: two easy, two medium, two hard. Choose an answer to reveal the explanation.</p><div id="quiz-list"></div><div id="score" aria-live="polite"><span>0 of 6 answered</span></div></section>
+</main><script type="application/json" id="quiz-data">[{"level": "easy", "q": "What does central publishing share?", "options": ["Provider secret values copied from the admin shell", "A validated configuration document and its version", "Every worker Python object and open SDK client", "A permanent SQL snapshot of every provider call"], "answer": 1, "why": "CentralConfig stores YAML and metadata, not worker credentials or live objects. src/tokenjuggler/central.py:71"}, {"level": "easy", "q": "What does a central worker load at startup?", "options": ["The admin browser local storage and draft edits", "The configuration for every unrelated namespace", "Only the provider output from the previous call", "The published YAML for its chosen namespace"], "answer": 3, "why": "connect fetches one namespace and fails if it has no config. src/tokenjuggler/client.py:114"}, {"level": "medium", "q": "Why supply an expected version when publishing?", "options": ["To detect a newer edit before overwriting its configuration", "To force all running calls to cancel before publication", "To reset all quota debt when that version is published", "To keep provider credentials in configuration history"], "answer": 0, "why": "The Lua compare-and-set prevents concurrent edit loss; it does not reset quota. src/tokenjuggler/central.py:71"}, {"level": "medium", "q": "What does refresh_seconds=0 change?", "options": ["It disables every check until the process restarts", "It makes every generation bypass Redis admission", "It disables idle polling but keeps generation version checks", "It turns the worker into an offline local client"], "answer": 2, "why": "Generation reloads and atomic admission checks remain active. src/tokenjuggler/client.py:203"}, {"level": "hard", "q": "What happens when a lower limit is published?", "options": ["Every old bucket resets to full immediately", "Existing debt remains and new admission uses the lower rate", "Every running provider request is cancelled at once", "Every old response is repriced and stored again"], "answer": 1, "why": "Rate metadata preserves outstanding units across the change. src/tokenjuggler/limiter/lua/acquire.lua:1"}, {"level": "hard", "q": "Why does rollback create a new version?", "options": ["It restores all provider responses from the old time", "It must erase current Redis debt before workers resume", "It makes every previous publication disappear forever", "It republishes old settings without rewinding accounting history"], "answer": 3, "why": "Rollback calls push with an old YAML body; quota and usage are separate state. src/tokenjuggler/central.py:109"}]</script>
+<script>
+(function () {
+  // Before / after toggles.
+  document.querySelectorAll("[data-toggle]").forEach(function (box) {
+    var states = Array.prototype.slice.call(box.querySelectorAll(":scope > [data-state]"));
+    if (!states.length) return;
+    var bar = document.createElement("div"); bar.className = "controls";
+    var buttons = states.map(function (state, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = state.getAttribute("data-state");
+      b.addEventListener("click", function () { show(i); }); bar.appendChild(b); return b;
+    });
+    box.insertBefore(bar, box.firstChild);
+    function show(i) {
+      states.forEach(function (s, j) { s.hidden = j !== i; buttons[j].setAttribute("aria-pressed", String(j === i)); });
+    }
+    show(0);
+  });
+
+  // Clickable diagrams: a [data-node] in the SVG shows <template data-info>
+  // with the same id in the card's .panel.
+  document.querySelectorAll("[data-explore]").forEach(function (box) {
+    var panel = box.querySelector(".panel"); if (!panel) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    function pick(node) {
+      nodes.forEach(function (n) { n.classList.toggle("on", n === node); });
+      var info = box.querySelector('template[data-info="' + node.getAttribute("data-node") + '"]');
+      panel.textContent = "";
+      if (info) panel.appendChild(info.content.cloneNode(true));
+    }
+    nodes.forEach(function (node) {
+      node.setAttribute("tabindex", "0"); node.setAttribute("role", "button");
+      node.addEventListener("click", function () { pick(node); });
+      node.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(node); } });
+    });
+  });
+
+  // Step-through. A step's data-hot lights those [data-node] parts of the
+  // card's diagram. Play walks through the steps by itself.
+  document.querySelectorAll("[data-stepper]").forEach(function (box) {
+    var steps = Array.prototype.slice.call(box.querySelectorAll(":scope > .step"));
+    if (!steps.length) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    var bar = document.createElement("div"); bar.className = "controls";
+    function button(text) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; bar.appendChild(b); return b; }
+    var prev = button("← Back"), next = button("Next →"), play = button("▶ Play");
+    var label = document.createElement("span"); label.className = "progress"; label.setAttribute("aria-live", "polite");
+    bar.appendChild(label);
+    box.insertBefore(bar, box.firstChild);
+    var at = 0, timer = null;
+    function show() {
+      steps.forEach(function (s, j) { s.classList.toggle("on", j === at); });
+      var hot = " " + (steps[at].getAttribute("data-hot") || "") + " ";
+      nodes.forEach(function (n) { n.classList.toggle("on", hot.indexOf(" " + n.getAttribute("data-node") + " ") >= 0); });
+      prev.disabled = at === 0; next.disabled = at === steps.length - 1;
+      label.textContent = "Step " + (at + 1) + " of " + steps.length + ": " + (steps[at].getAttribute("data-title") || "");
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; play.textContent = "▶ Play"; } }
+    prev.addEventListener("click", function () { stop(); if (at > 0) { at--; show(); } });
+    next.addEventListener("click", function () { stop(); if (at < steps.length - 1) { at++; show(); } });
+    play.addEventListener("click", function () {
+      if (timer) { stop(); return; }
+      if (at === steps.length - 1) at = 0;
+      play.textContent = "❚❚ Pause"; show();
+      timer = setInterval(function () { if (at < steps.length - 1) { at++; show(); } else { stop(); } }, 1800);
+    });
+    show();
+  });
+
+  // Quiz.
+  var data = [];
+  try { data = JSON.parse(document.getElementById("quiz-data").textContent); } catch (e) { data = []; }
+  var list = document.getElementById("quiz-list"), score = document.querySelector("#score span");
+  var answered = 0, right = 0, letters = "ABCD";
+  function update() { score.textContent = answered + " of " + data.length + " answered, " + right + " right"; }
+  data.forEach(function (item, n) {
+    var box = document.createElement("div"); box.className = "q";
+    var level = document.createElement("div"); level.className = "level " + item.level;
+    level.textContent = (n + 1) + " · " + item.level;
+    var ask = document.createElement("div"); ask.className = "ask"; ask.textContent = item.q;
+    var why = document.createElement("div"); why.className = "why";
+    box.appendChild(level); box.appendChild(ask);
+    var buttons = item.options.map(function (text, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "opt";
+      b.textContent = letters[i] + ". " + text;
+      b.addEventListener("click", function () {
+        if (box.classList.contains("done")) return;
+        box.classList.add("done"); answered++;
+        if (i === item.answer) right++;
+        b.classList.add(i === item.answer ? "right" : "wrong");
+        buttons[item.answer].classList.add("right");
+        why.textContent = (i === item.answer ? "Right. " : "Not quite: the answer is " + letters[item.answer] + ". ") + item.why;
+        update();
+      });
+      box.appendChild(b); return b;
+    });
+    box.appendChild(why); list.appendChild(box);
+  });
+  update();
+})();
+</script>
+</body></html>

@@ -1,0 +1,92 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Learn tokenjuggler</title><style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style></head><body><main><header><h1>Learn tokenjuggler</h1><p>Setup, usage, modules, Redis interactions, and operations. Read in order or choose the part you need.</p><p class="meta">13 learning pages · self-contained HTML · invented examples · 2026-11-10</p><p><a href="../00-start-here.agentk.md">Markdown reading index</a></p></header><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="00-start-here.html">Start here: a complete learning path</a></h2><p>This learning set explains setup, usage, internals, storage, and operations from the checked-in code.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="00-overview.html">From a model request to a tracked response</a></h2><p>Tokenjuggler is a Python library for routing model calls and sharing quota safely.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="01-setup-and-first-call.html">Install, configure, and make your first call</a></h2><p>Tokenjuggler runs inside your Python application. It needs a configuration and the SDK for each provider you use.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="02-configuration-and-registry.html">Turn configuration into usable routes</a></h2><p>Configuration describes accounts, logical models, deployments, limits, and projects.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="03-routing-and-request-flow.html">Route a request, wait, and fail over</a></h2><p>The unified client accepts text or typed content parts. The router finds a capable route and reserves quota before the provider call.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="04-redis-and-quota-storage.html">How Redis stores and protects shared quota</a></h2><p>Redis is the shared state store. It holds quota debt, concurrency leases, configuration, usage, and runtime observations.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="05-central-configuration-flow.html">Publish configuration and follow live changes</a></h2><p>Central configuration lets workers share one published YAML document in Redis.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="06-projects-and-task-budgets.html">Share capacity between projects and tasks</a></h2><p>A project names the application using a shared account. A task names a workload within that project.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="07-provider-adapters-and-native-streams.html">Call providers through adapters or native SDKs</a></h2><p>The unified API translates shared request types through provider adapters.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="08-usage-cost-and-external-storage.html">Record usage, calculate cost, and export records</a></h2><p>The tracker turns provider attempts into stored usage and cost totals.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="09-admin-ui-and-runtime.html">How the admin UI reads and changes shared state</a></h2><p>The optional UI is a browser page served by a FastAPI application.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="10-operations-and-troubleshooting.html">Run workers, diagnose failures, and recover state</a></h2><p>Operate tokenjuggler as part of each application. Share Redis when replicas share provider quota.</p></article><article class="card"><h2 style="border:0;margin:0;padding:0"><a href="11-tests-experiments-and-development.html">Verify behavior and change the library safely</a></h2><p>Tests check routing and accounting with controlled providers and fake Redis.</p></article></main></body></html>

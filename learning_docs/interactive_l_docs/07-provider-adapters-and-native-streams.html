@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- agent-kit: interactive from=07-provider-adapters-and-native-streams.agentk.md source_commit=f614752425d9f096f848c3971f3f512c004b9cf7 built=2026-11-10 -->
+<title>Call providers through adapters or native SDKs · tokenjuggler</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style>
+</head><body><main>
+<nav class="top" aria-label="Pages"><a href="index.html">All interactive docs</a> <a href="06-projects-and-task-budgets.html">Previous</a> <a href="08-usage-cost-and-external-storage.html">Next</a> <a href="../07-provider-adapters-and-native-streams.agentk.md">Text version</a></nav>
+<header><h1>Call providers through adapters or native SDKs</h1><p class="meta">tokenjuggler · source f614752425d9 · built 2026-11-10</p><p>The unified API translates shared request types through provider adapters.
+Native clients keep the real provider SDK response types and route their HTTP requests underneath.
+Both paths reserve quota first for recognized generation calls, but they have different retry and fallback behavior.
+An open native stream owns its concurrency hold until it finishes or closes.</p></header>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#example">Concrete example</a></li><li><a href="#map">The parts</a></li><li><a href="#flow">Follow the example</a></li><li><a href="#details">How the parts work</a></li><li><a href="#failures">When it fails</a></li><li><a href="#code">Code references</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+<section id="example"><h2>A concrete example</h2><p>This invented native example assumes chapter 01's <code>demo</code> route has a real provider model ID:</p>
+<pre><code class="language-python">client = tj.openai(&quot;demo&quot;)
+with tj.task(&quot;interactive&quot;, job_id=&quot;stream-123&quot;):
+    async with client.responses.stream(
+        model=&quot;demo&quot;, input=&quot;Name one planet.&quot;, max_output_tokens=32,
+    ) as stream:
+        async for event in stream:
+            print(event.type)
+</code></pre>
+<p>The <code>interactive</code> task must be configured, as in chapter 06. Use the SDK's own stream context manager and close <code>tj</code> at application shutdown.
+For Gemini use <code>tj.genai("demo-gemini")</code>; for Anthropic use <code>tj.anthropic("demo-claude")</code>, with matching configured models.</p></section>
+<section id="map"><h2>The parts</h2><p>Choose a part to read its role and code reference.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="parts"><defs><marker id="arrow-parts" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Choose a wire adapter"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Choose a wire adapter</text></g><g data-node="n1" aria-label="Translate unified inputs"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Translate unified</text><text x="300" y="61" text-anchor="middle">inputs</text></g><g data-node="n2" aria-label="Construct a native client"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Construct a native</text><text x="500" y="61" text-anchor="middle">client</text></g><g data-node="n3" aria-label="Recognize a generation endpoint"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Recognize a generation</text><text x="500" y="191" text-anchor="middle">endpoint</text></g><g data-node="n4" aria-label="Reserve and rewrite"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Reserve and rewrite</text></g><g data-node="n5" aria-label="Manage stream lifetime"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Manage stream lifetime</text></g><path class="arrow" style="marker-end:url(#arrow-parts)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M210,185 L190,185"/></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Choose a wire adapter</strong><p><code>default_adapters()</code> maps OpenAI Responses, Gemini Interactions/generateContent, and Anthropic Messages to adapter instances. Code: <a href="../../src/tokenjuggler/adapters/__init__.py#L26">src/tokenjuggler/adapters/<strong>init</strong>.py:26</a></p></template><template data-info="n1"><strong>Translate unified inputs</strong><p>Each adapter builds its provider request, sends it once, parses token usage, and classifies SDK errors. Code: <a href="../../src/tokenjuggler/adapters/openai_responses.py#L48">src/tokenjuggler/adapters/openai_responses.py:48</a></p></template><template data-info="n2"><strong>Construct a native client</strong><p>Native factories import optional SDKs, disable their ordinary retries, and inject a routing transport. Code: <a href="../../src/tokenjuggler/native/__init__.py#L30">src/tokenjuggler/native/<strong>init</strong>.py:30</a></p></template><template data-info="n3"><strong>Recognize a generation endpoint</strong><p><code>RoutingCore.classify()</code> recognizes supported POST paths. Other requests use <code>_passthrough()</code>. Code: <a href="../../src/tokenjuggler/native/transport.py#L55">src/tokenjuggler/native/transport.py:55</a></p></template><template data-info="n4"><strong>Reserve and rewrite</strong><p><code>_route_generation()</code> chooses same-wire-API deployments. <code>_rewrite()</code> replaces URL, authentication, model ID, and output cap. Code: <a href="../../src/tokenjuggler/native/transport.py#L105">src/tokenjuggler/native/transport.py:105</a></p></template><template data-info="n5"><strong>Manage stream lifetime</strong><p><code>managed_stream()</code> finalizes once on exhaustion, close, or error. The finalizer settles reserved usage and releases the hold. Code: <a href="../../src/tokenjuggler/native/transport.py#L329">src/tokenjuggler/native/transport.py:329</a></p></template></div></section>
+<section id="flow"><h2>Follow the example</h2><p>This is an invented local simulation. Next and Play show each step; they do not call providers or Redis.</p><div class="card" data-stepper><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="steps"><defs><marker id="arrow-steps" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Choose a wire adapter"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Choose a wire adapter</text></g><g data-node="n1" aria-label="Translate unified inputs"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Translate unified</text><text x="300" y="61" text-anchor="middle">inputs</text></g><g data-node="n2" aria-label="Construct a native client"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Construct a native</text><text x="500" y="61" text-anchor="middle">client</text></g><g data-node="n3" aria-label="Recognize a generation endpoint"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Recognize a generation</text><text x="500" y="191" text-anchor="middle">endpoint</text></g><g data-node="n4" aria-label="Reserve and rewrite"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Reserve and rewrite</text></g><g data-node="n5" aria-label="Manage stream lifetime"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Manage stream lifetime</text></g><path class="arrow" style="marker-end:url(#arrow-steps)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M210,185 L190,185"/></svg></figure><div class="step" data-title="Choose a wire adapter" data-hot="n0"><p><code>default_adapters()</code> maps OpenAI Responses, Gemini Interactions/generateContent, and Anthropic Messages to adapter instances. Code: <a href="../../src/tokenjuggler/adapters/__init__.py#L26">src/tokenjuggler/adapters/<strong>init</strong>.py:26</a></p><p><strong>Invented example state:</strong> <code>Wire API: OpenAI Responses</code></p></div><div class="step" data-title="Translate unified inputs" data-hot="n1"><p>Each adapter builds its provider request, sends it once, parses token usage, and classifies SDK errors. Code: <a href="../../src/tokenjuggler/adapters/openai_responses.py#L48">src/tokenjuggler/adapters/openai_responses.py:48</a></p><p><strong>Invented example state:</strong> <code>Unified parts: text input</code></p></div><div class="step" data-title="Construct a native client" data-hot="n2"><p>Native factories import optional SDKs, disable their ordinary retries, and inject a routing transport. Code: <a href="../../src/tokenjuggler/native/__init__.py#L30">src/tokenjuggler/native/<strong>init</strong>.py:30</a></p><p><strong>Invented example state:</strong> <code>Native client: routed transport</code></p></div><div class="step" data-title="Recognize a generation endpoint" data-hot="n3"><p><code>RoutingCore.classify()</code> recognizes supported POST paths. Other requests use <code>_passthrough()</code>. Code: <a href="../../src/tokenjuggler/native/transport.py#L55">src/tokenjuggler/native/transport.py:55</a></p><p><strong>Invented example state:</strong> <code>POST /responses: generation</code></p></div><div class="step" data-title="Reserve and rewrite" data-hot="n4"><p><code>_route_generation()</code> chooses same-wire-API deployments. <code>_rewrite()</code> replaces URL, authentication, model ID, and output cap. Code: <a href="../../src/tokenjuggler/native/transport.py#L105">src/tokenjuggler/native/transport.py:105</a></p><p><strong>Invented example state:</strong> <code>Route: demo@primary held</code></p></div><div class="step" data-title="Manage stream lifetime" data-hot="n5"><p><code>managed_stream()</code> finalizes once on exhaustion, close, or error. The finalizer settles reserved usage and releases the hold. Code: <a href="../../src/tokenjuggler/native/transport.py#L329">src/tokenjuggler/native/transport.py:329</a></p><p><strong>Invented example state:</strong> <code>Stream: closes → settle estimated</code></p></div></div></section>
+<section id="details"><h2>How the parts work</h2><h3 id="provider-mapping-and-shared-types">Provider mapping and shared types</h3>
+<p>GPT uses OpenAI Responses on OpenAI, Databricks, and Bedrock. Claude uses Anthropic Messages on Anthropic and Databricks.
+Gemini uses Interactions on AI Studio and generateContent on Vertex/Databricks by default.
+The protocol is selected in the registry; provider names alone do not make different wire APIs interchangeable.
+Adapters return <code>AdapterResult(text, usage, truncated, raw)</code>. The router returns the public <code>Response</code>.
+Provider SDK imports happen inside client builders so the core package can import without those extras.</p>
+<h3 id="payload-and-usage-conversion">Payload and usage conversion</h3>
+<p>OpenAI's adapter builds Responses input blocks. It rejects audio/video as <code>UnsupportedInput</code> before sending.
+Anthropic builds text/image/PDF blocks and its structured-output/thinking settings. Unsupported files fail before sending.
+Gemini translates parts to its selected API. Its output accounting adds reported thought tokens to response tokens.
+Anthropic input accounting adds cache read and cache creation tokens to uncached input. OpenAI reports cached input separately.
+<code>Usage.output_tokens</code> includes reasoning; do not add <code>reasoning_tokens</code> a second time when computing totals.
+Provider errors become <code>RateLimited</code>, <code>Transient</code>, <code>DeploymentError</code>, or <code>BadRequest</code> through <code>classify()</code>.
+An unrecognized programming error is re-raised rather than hidden as a healthy failover.</p>
+<h3 id="native-routing-boundaries">Native routing boundaries</h3>
+<p>Recognized paths include POST <code>/responses</code>, <code>/v1/messages</code>, <code>/interactions</code>, and model <code>:generateContent</code> / <code>:streamGenerateContent</code> paths.
+Native routing considers deployments of the resolved model that speak the same wire API.
+It does not traverse the unified router's fallback-model chain or apply the unified same-route retry policy.
+Non-generation calls go to the first deployment through <code>_passthrough()</code>. That path does not reserve quota or write normal attempt tracking.
+When all native routes are at quota without a prior response, the transport returns HTTP 429 for the SDK to interpret.
+That differs from the unified <code>QuotaExceeded</code> exception.</p>
+<h3 id="streaming-and-cleanup">Streaming and cleanup</h3>
+<p>The transport counts native stream tokens at the reservation; it does not parse server-sent events for exact final usage.
+It marks those usage records as estimated. Stream duration and concurrency ownership still follow the real stream lifetime.
+The hold renews leases while the stream stays open. Lease loss closes the stream; it must not keep running without its slot.
+Closing the client closes registered streams before closing SDKs and the backend.
+OpenAI/Anthropic use the repo's httpx2 integration; Gen AI uses httpx. These transports share <code>RoutingCore</code>.</p></section>
+
+<section id="failures"><h2>When it fails</h2><div class="card" data-toggle><div data-state="Normal result"><p>Unified calls return shared response objects. Native calls return their SDK's response objects or stream events.
+The Redis usage records use the shared accounting shape for recognized generation attempts, including estimated stream usage.</p></div><div data-state="Failure and edge cases"><p>Do not assume every SDK endpoint is quota-managed. Do not assume native and unified failover are identical.
+An unclosed stream can keep slots until cleanup or lease failure; use a context manager.
+Gen AI Interactions retry disabling depends on SDK internals. The adapter logs a warning if those internals move.
+Native requests preserve their provider-specific error handling through SDK responses.</p></div></div></section>
+<section id="code"><h2>Where to read the code</h2><p>Source learning doc: <a href="../07-provider-adapters-and-native-streams.agentk.md">07-provider-adapters-and-native-streams.agentk.md</a>.</p><ol>
+<li><strong>Choose a wire adapter.</strong> <code>default_adapters()</code> maps OpenAI Responses, Gemini Interactions/generateContent, and Anthropic Messages to adapter instances. Code: <a href="../../src/tokenjuggler/adapters/__init__.py#L26">src/tokenjuggler/adapters/<strong>init</strong>.py:26</a>.</li>
+<li><strong>Translate unified inputs.</strong> Each adapter builds its provider request, sends it once, parses token usage, and classifies SDK errors. Code: <a href="../../src/tokenjuggler/adapters/openai_responses.py#L48">src/tokenjuggler/adapters/openai_responses.py:48</a>.</li>
+<li><strong>Construct a native client.</strong> Native factories import optional SDKs, disable their ordinary retries, and inject a routing transport. Code: <a href="../../src/tokenjuggler/native/__init__.py#L30">src/tokenjuggler/native/<strong>init</strong>.py:30</a>.</li>
+<li><strong>Recognize a generation endpoint.</strong> <code>RoutingCore.classify()</code> recognizes supported POST paths. Other requests use <code>_passthrough()</code>. Code: <a href="../../src/tokenjuggler/native/transport.py#L55">src/tokenjuggler/native/transport.py:55</a>.</li>
+<li><strong>Reserve and rewrite.</strong> <code>_route_generation()</code> chooses same-wire-API deployments. <code>_rewrite()</code> replaces URL, authentication, model ID, and output cap. Code: <a href="../../src/tokenjuggler/native/transport.py#L105">src/tokenjuggler/native/transport.py:105</a>.</li>
+<li><strong>Manage stream lifetime.</strong> <code>managed_stream()</code> finalizes once on exhaustion, close, or error. The finalizer settles reserved usage and releases the hold. Code: <a href="../../src/tokenjuggler/native/transport.py#L329">src/tokenjuggler/native/transport.py:329</a>.</li>
+</ol></section>
+<section id="quiz"><h2>Quiz</h2><p>Six questions: two easy, two medium, two hard. Choose an answer to reveal the explanation.</p><div id="quiz-list"></div><div id="score" aria-live="polite"><span>0 of 6 answered</span></div></section>
+</main><script type="application/json" id="quiz-data">[{"level": "easy", "q": "What does an adapter translate?", "options": ["Redis namespaces into browser authentication", "Shared requests into one provider wire API", "Every provider response into a SQL schema", "Every quota hold into an application process"], "answer": 1, "why": "Adapters build requests and normalize results for the unified router. src/tokenjuggler/adapters/base.py:28"}, {"level": "easy", "q": "What does a native call return?", "options": ["Only the unified Response dataclass shape", "Only an opaque Redis settlement identifier", "A replacement Python source module to import", "The provider SDK response or stream shape"], "answer": 3, "why": "Native routing operates under the SDK HTTP layer. src/tokenjuggler/native/__init__.py:30"}, {"level": "medium", "q": "Which native deployments can serve one generation attempt?", "options": ["Those of the resolved model with the same wire API", "Every deployment regardless of protocol or model", "Only deployments that use a different provider API", "Only deployments in the unified fallback-model chain"], "answer": 0, "why": "Candidates are filtered by API within one resolved model. src/tokenjuggler/native/transport.py:105"}, {"level": "medium", "q": "When is a native stream hold released?", "options": ["As soon as the first response headers arrive", "Only when every project usage hash expires", "When stream exhaustion or cleanup finalizes it", "Before the provider sends the first output chunk"], "answer": 2, "why": "The wrapper owns settlement until the stream lifetime ends. src/tokenjuggler/native/transport.py:329"}, {"level": "hard", "q": "Why can stream usage differ from exact provider usage?", "options": ["The transport removes all stream quota checks after headers", "The transport charges reserved tokens without parsing final events", "The transport always receives exact usage before the first byte", "The transport writes every chunk into the central YAML document"], "answer": 1, "why": "Current native stream accounting is deliberately estimated. src/tokenjuggler/native/transport.py:105"}, {"level": "hard", "q": "Why should an SDK models-list call not be counted as managed generation?", "options": ["Every GET request follows the unified fallback-model chain", "Every SDK method reserves output quota under the same path", "A models-list response settles all outstanding stream holds", "It takes a passthrough path without generation admission"], "answer": 3, "why": "Classification returns None for unsupported generation paths and methods. src/tokenjuggler/native/transport.py:220"}]</script>
+<script>
+(function () {
+  // Before / after toggles.
+  document.querySelectorAll("[data-toggle]").forEach(function (box) {
+    var states = Array.prototype.slice.call(box.querySelectorAll(":scope > [data-state]"));
+    if (!states.length) return;
+    var bar = document.createElement("div"); bar.className = "controls";
+    var buttons = states.map(function (state, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = state.getAttribute("data-state");
+      b.addEventListener("click", function () { show(i); }); bar.appendChild(b); return b;
+    });
+    box.insertBefore(bar, box.firstChild);
+    function show(i) {
+      states.forEach(function (s, j) { s.hidden = j !== i; buttons[j].setAttribute("aria-pressed", String(j === i)); });
+    }
+    show(0);
+  });
+
+  // Clickable diagrams: a [data-node] in the SVG shows <template data-info>
+  // with the same id in the card's .panel.
+  document.querySelectorAll("[data-explore]").forEach(function (box) {
+    var panel = box.querySelector(".panel"); if (!panel) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    function pick(node) {
+      nodes.forEach(function (n) { n.classList.toggle("on", n === node); });
+      var info = box.querySelector('template[data-info="' + node.getAttribute("data-node") + '"]');
+      panel.textContent = "";
+      if (info) panel.appendChild(info.content.cloneNode(true));
+    }
+    nodes.forEach(function (node) {
+      node.setAttribute("tabindex", "0"); node.setAttribute("role", "button");
+      node.addEventListener("click", function () { pick(node); });
+      node.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(node); } });
+    });
+  });
+
+  // Step-through. A step's data-hot lights those [data-node] parts of the
+  // card's diagram. Play walks through the steps by itself.
+  document.querySelectorAll("[data-stepper]").forEach(function (box) {
+    var steps = Array.prototype.slice.call(box.querySelectorAll(":scope > .step"));
+    if (!steps.length) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    var bar = document.createElement("div"); bar.className = "controls";
+    function button(text) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; bar.appendChild(b); return b; }
+    var prev = button("← Back"), next = button("Next →"), play = button("▶ Play");
+    var label = document.createElement("span"); label.className = "progress"; label.setAttribute("aria-live", "polite");
+    bar.appendChild(label);
+    box.insertBefore(bar, box.firstChild);
+    var at = 0, timer = null;
+    function show() {
+      steps.forEach(function (s, j) { s.classList.toggle("on", j === at); });
+      var hot = " " + (steps[at].getAttribute("data-hot") || "") + " ";
+      nodes.forEach(function (n) { n.classList.toggle("on", hot.indexOf(" " + n.getAttribute("data-node") + " ") >= 0); });
+      prev.disabled = at === 0; next.disabled = at === steps.length - 1;
+      label.textContent = "Step " + (at + 1) + " of " + steps.length + ": " + (steps[at].getAttribute("data-title") || "");
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; play.textContent = "▶ Play"; } }
+    prev.addEventListener("click", function () { stop(); if (at > 0) { at--; show(); } });
+    next.addEventListener("click", function () { stop(); if (at < steps.length - 1) { at++; show(); } });
+    play.addEventListener("click", function () {
+      if (timer) { stop(); return; }
+      if (at === steps.length - 1) at = 0;
+      play.textContent = "❚❚ Pause"; show();
+      timer = setInterval(function () { if (at < steps.length - 1) { at++; show(); } else { stop(); } }, 1800);
+    });
+    show();
+  });
+
+  // Quiz.
+  var data = [];
+  try { data = JSON.parse(document.getElementById("quiz-data").textContent); } catch (e) { data = []; }
+  var list = document.getElementById("quiz-list"), score = document.querySelector("#score span");
+  var answered = 0, right = 0, letters = "ABCD";
+  function update() { score.textContent = answered + " of " + data.length + " answered, " + right + " right"; }
+  data.forEach(function (item, n) {
+    var box = document.createElement("div"); box.className = "q";
+    var level = document.createElement("div"); level.className = "level " + item.level;
+    level.textContent = (n + 1) + " · " + item.level;
+    var ask = document.createElement("div"); ask.className = "ask"; ask.textContent = item.q;
+    var why = document.createElement("div"); why.className = "why";
+    box.appendChild(level); box.appendChild(ask);
+    var buttons = item.options.map(function (text, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "opt";
+      b.textContent = letters[i] + ". " + text;
+      b.addEventListener("click", function () {
+        if (box.classList.contains("done")) return;
+        box.classList.add("done"); answered++;
+        if (i === item.answer) right++;
+        b.classList.add(i === item.answer ? "right" : "wrong");
+        buttons[item.answer].classList.add("right");
+        why.textContent = (i === item.answer ? "Right. " : "Not quite: the answer is " + letters[item.answer] + ". ") + item.why;
+        update();
+      });
+      box.appendChild(b); return b;
+    });
+    box.appendChild(why); list.appendChild(box);
+  });
+  update();
+})();
+</script>
+</body></html>
