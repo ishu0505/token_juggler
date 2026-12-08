@@ -7,11 +7,33 @@
 # Then it prints the coding standard (.agents/kit/coding-standard.agentk.md),
 # unless CODING_STANDARD is "off" in the config or AGENT_KIT_SKIP_STANDARD is
 # set (the workspace hook prints it once for all repos).
-# Prints nothing else when nothing waits.
+# First it logs the session start and prints the line the agent says first
+# (sessions.sh; AGENT_KIT_SKIP_BANNER skips that line, SESSION_BANNER="off"
+# in the config stops it). Prints nothing else when nothing waits.
+# The use-adkit skill runs it by hand: --load keeps the Stop hook's baseline,
+# AGENT_KIT_AGENT names the agent for the log.
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$ROOT" || exit 0
 input=$(cat)
-printf '%s' "$input" | sh .agents/kit/stop-hook.sh --baseline --repo "$ROOT" "$@" >/dev/null 2>&1  # --agy: Antigravity input
+# Which agent started: Antigravity passes --agy; Claude and Codex name their
+# own folders in the transcript path of the event JSON.
+# The use-adkit skill names the agent (AGENT_KIT_AGENT) and passes --load.
+agent=${AGENT_KIT_AGENT:-other}
+case " $* " in *" --agy "*) agent=antigravity ;; esac
+if [ "$agent" = other ]; then
+  case "$input" in
+    *'/.claude/'*|*'\\.claude\\'*) agent=claude ;;
+    *'/.codex/'*|*'\\.codex\\'*) agent=codex ;;
+  esac
+  [ "$agent" = other ] && [ -n "${CLAUDE_PROJECT_DIR:-}" ] && agent=claude
+fi
+sh .agents/kit/sessions.sh record "$agent" >/dev/null 2>&1
+[ -z "${AGENT_KIT_SKIP_BANNER:-}" ] && sh .agents/kit/sessions.sh banner "$agent" 2>/dev/null
+# --load (the use-adkit skill, mid-session): keep the Stop hook's baseline.
+case " $* " in
+  *" --load "*) ;;
+  *) printf '%s' "$input" | sh .agents/kit/stop-hook.sh --baseline --repo "$ROOT" "$@" >/dev/null 2>&1 ;;  # --agy: Antigravity input
+esac
 # Beside mode (a team repo): refresh the local wiring of your maps first.
 # In a workspace, wire.sh also points Codex to the workspace map.
 sh .agents/kit/wire.sh --quiet >/dev/null 2>&1
@@ -21,7 +43,7 @@ pending=$(sh .agents/kit/queue.sh count 2>/dev/null)
 pulled=$(sh .agents/kit/pulled.sh status 2>/dev/null | head -1)
 [ -n "$pulled" ] &&
   echo "agent-kit: $pulled Tell the user once, and offer the docs-sync skill with scope pulled (it checks the docs and learning docs against those commits)."
-stale="$(git rev-parse --git-common-dir)/agent-kit/stale-learning"
+stale="$(git rev-parse --git-dir)/agent-kit/stale-learning"  # per worktree
 [ -s "$stale" ] &&
   echo "agent-kit: $(wc -l < "$stale" | tr -d ' ') learning doc(s) are stale; the wrap-up skill refreshes them at the end of the task."
 tasks=$(sh .agents/kit/task.sh list 2>/dev/null | awk -F '\t' '

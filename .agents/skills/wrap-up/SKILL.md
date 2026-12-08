@@ -11,7 +11,12 @@ user asks.
 
 ## 1. Checks
 
-Run `sh .agents/kit/check.sh`. Fix what fails, and report what you fixed.
+Run `sh .agents/kit/check.sh --run-commands`: the docs checks, then the
+`## Run` and `## Check` blocks of the maps in `RUN_COMMANDS_MAPS` (the
+build and the tests). Fix what fails, and report what you fixed. When it
+prints `run-commands ran nothing`, ask the user once whether to set
+`RUN_COMMANDS_MAPS` in `.agents/agent-kit.conf`, and propose the maps that
+have a `## Run` or `## Check` block; never set it without a yes.
 In a team repo (`MAPS="beside"`), a stale-wiring failure is fixed with
 `sh .agents/kit/wire.sh`; never stage or commit a kit file there.
 Problems marked `WARN` are not part of this task: list them, do not fix
@@ -31,11 +36,12 @@ Find the base: the branch the work will merge into (`main` by default).
 Run the `docs-sync` skill in check mode with scope `since <base>`. When it
 finds drift caused by this task in kit docs, propose the fixes and apply the
 ones the user approves (`docs-sync fix`). Show its "Your docs" table as it
-is: those files belong to the people, so they fix them.
+is: those files belong to the people. Never start `repo-md-sync`
+yourself; only the user does.
 
 ## 3. Learning docs
 
-Read `$(git rev-parse --git-common-dir)/agent-kit/stale-learning` (the Stop
+Read `$(git rev-parse --git-dir)/agent-kit/stale-learning` (the Stop
 hook writes it) and `sh .agents/kit/stale.sh since <base>`. If learning docs
 are stale, ask once: "N learning docs describe code this task changed.
 Refresh them now?" On yes, run the `learning-docs` skill with scope `stale`,
@@ -84,7 +90,14 @@ With no task file, propose a map row only when this task hit a real trap,
 at most two, each with the user's yes. Never add a row from a guess: each
 one must come from something this task saw.
 
-## 6. Pull request
+## 6. Portfolio
+
+After successful checks, read the source repo's local Git settings
+`agentkit.portfolioRepo` and `agentkit.portfolioProject`. When both are set
+and the task has a change worth showing to portfolio readers, run
+`portfolio-update`. The skill asks before any site edit.
+
+## 7. Pull request
 
 When a pull request is being opened or updated, run the `explain-diff`
 skill for `since <base>` and put its section in the pull request
@@ -92,7 +105,7 @@ description (replace the old section between the markers; never add a
 second one). When the user asks for the plainer explanation, use
 `explain-d-ez` instead; for an interactive page, `explain-d-in`.
 
-## 7. Report
+## 8. Report
 
 A short list: checks (pass or fixed), docs changed, learning docs
 refreshed or still stale, interactive pages synced or still stale, catch-up items, other people's commits waiting

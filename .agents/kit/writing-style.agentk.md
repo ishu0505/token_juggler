@@ -22,7 +22,9 @@ Installed by agent_dev_kit; do not edit here.
   `CONTRIBUTING.md`, `docs/*.md` and the rest. Read them; they are good
   sources. Never edit, rename or delete them. When one no longer matches
   the code, report it: the file, the line, what the code does now, and a
-  sentence the people can paste in.
+  sentence the people can paste in. The one exception is the
+  `repo-md-sync` skill, which runs only when the user starts it: it edits
+  such a file only after the user picks the file and approves each change.
 - **In a team repo** (`MAPS="beside"` in the config), `AGENTS.md`,
   `CLAUDE.md`, `GEMINI.md` and `.claude/CLAUDE.md` are the team's too: read
   and follow them, never edit them. Your map is `AGENTS.agentk.md`. The
@@ -110,12 +112,32 @@ Code names, paths, API fields and commands stay exactly as in the code.
 ## Code comments and docstrings
 
 - Use the language's own convention: Python docstrings (PEP 257), JSDoc or
-  TSDoc, Go doc comments that start with the name, rustdoc `///`, Javadoc,
-  C# XML doc comments. Match the style the repo already uses.
-- A docstring says what the function does, its inputs, its output, the
-  errors it raises, and any side effect. A comment says why, not what.
-- Keep a correct existing docstring. Make a vague one exact. Fix a wrong
-  one. Never delete one without the user's yes.
+  TSDoc, Go doc comments that start with the name, rustdoc `///`, Doxygen,
+  Javadoc, C# XML doc comments. Match the style the repo already uses.
+- **Default to a one-line docstring** on public APIs, and skip docstrings on
+  small private helpers whose name and types already say everything.
+- **Omit obvious `Args:` / `Returns:` / `Raises:` blocks** when names and
+  type annotations already state them. Document only non-obvious units,
+  invariants, side effects, security rules, or error contracts. Never list
+  caller-specific values inside a generic helper's docstring.
+- **Inline comments survive only for:** external/platform/protocol gotchas
+  you cannot reshape, non-obvious *why* (security or concurrency invariants),
+  issue/RFC links, or legal headers.
+- Keep a correct existing docstring. Trim bloated boilerplate. Fix a wrong
+  one. Never delete a public API contract without the user's yes.
+- Never narrate obvious code ("increment counter", "return result"), never
+  leave commented-out dead code or correctness-hiding lint/type suppressions.
+  When a quirk in your own code needs a paragraph to explain, rename or
+  reshape the code instead.
+
+## No AI slop in docs and replies
+
+- Cut filler openers ("Great question!", "Let's dive in", "In summary, this
+  enhances...") and hype adjectives ("robust", "seamless", "comprehensive",
+  "cutting-edge", "leveraging").
+- State facts, counts, `file:line` evidence, and tradeoffs plainly.
+- Say each point once; do not restate the same paragraph as a summary bullet
+  right below it.
 - Never change code behaviour when you change a comment.
 
 ## Safety

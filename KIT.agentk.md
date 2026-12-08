@@ -47,3 +47,20 @@ On Windows, run the shell commands in Git Bash. How to call a skill: Claude Code
 Antigravity and other agents that load `.agents/skills`: name the skill.
 Any agent: "Read `.agents/skills/docs-sync/SKILL.md` and run it in check
 mode."
+
+## Setup decisions
+
+### D-001: Share the kit and learning docs
+
+- **Date:** 2026-11-10
+- **Status:** accepted
+- **Supersedes:** none
+- **Source:** [Agent kit settings](.agents/agent-kit.conf)
+- **Decision:** Install agent-kit 0.13.1 with owned maps and share mode all in this personal repository.
+- **Why:** The user said, "personal repo so we commit everyting ok" and approved the fresh setup.
+- **Rejected:** Local-only sharing was offered. A separate reason for rejecting it was not recorded.
+- **Evidence:** The user approved the proposed maps, hooks, CI check, decision index, experiment ledger and learning overview.
+- **Cleanup:** Keep all human-written Markdown. No agent files or existing skills needed replacement. Remove nothing.
+- **Commit scope:** Include existing project changes. Exclude all .DS_Store changes, as the user requested.
+- **Reverse if:** Not recorded; ask before changing the sharing mode.
+- **Open:** Historical architecture decisions and their original reasons are not recorded.

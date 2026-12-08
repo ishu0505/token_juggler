@@ -7,6 +7,9 @@ if spec.vk and spec.vk > 0 then
   local current = tonumber(redis.call('HGET', KEYS[spec.vk], 'version') or '0')
   if current ~= spec.v then return cjson.encode({ok=0, stale=true}) end
 end
+if spec.done and spec.done > 0 and redis.call('EXISTS', KEYS[spec.done]) == 1 then
+  return cjson.encode({ok=0, wait=-1, why={'aborted'}})
+end
 
 local function fit(buckets)
   local tats, score = {}, 0

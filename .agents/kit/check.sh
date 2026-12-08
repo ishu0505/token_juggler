@@ -60,8 +60,11 @@ MAP_REQUIRED=""
 MAP_EXEMPT=""
 SKILLS_LINK="symlink"
 SHARE="agent"
-TOP_MAP_MAX=70
-UNIT_MAP_MAX=40
+TOP_MAP_MAX=80
+UNIT_MAP_MAX=50
+PULLED_MAX_COMMITS=500
+SESSIONS_LOG_MAX_LINES=200
+INVENTORY_OLD_DAYS=180
 POINTER_FILES="CLAUDE.md"
 CODE_EXTENSIONS="py js ts tsx jsx go rs c cc cpp h hpp java kt cs rb php swift sql sh"
 CHECK_ENV=""
@@ -498,12 +501,26 @@ agent_paths() {  # pathspecs of every agent file: maps, pointers, lineage, kit f
   if [ "$MAPS" = beside ]; then kit_local_paths; return; fi
   printf '%s\n' AGENTS.md ':(glob)**/AGENTS.md' "$DECISIONS_INDEX" "$PLAN_DOC" "$TODO_DOC" .agents .claude .codex .githooks
   for pointer in $POINTER_FILES; do printf '%s\n' "$pointer" ":(glob)**/$pointer"; done
+  # Gemini's settings count only when the kit's hook is in them.
+  grep -qs 'kit/sessions.sh' .gemini/settings.json && printf '%s\n' .gemini/settings.json
   [ -z "$LEDGER" ] || printf '%s\n' "$LEDGER"
   [ -z "$DECISIONS_DIR" ] || printf '%s\n' "$DECISIONS_DIR"
   if [ -n "$DOC_SUFFIX" ]; then  # every kit doc, wherever it is
     printf '%s\n' ":(glob)**/*$DOC_SUFFIX"
     [ "$SHARE" = learning ] && [ -n "$LEARNING_DIR" ] && printf '%s\n' ":(exclude)$LEARNING_DIR"
   fi
+}
+
+check_numbers() {  # every number setting is a whole number; a bad one falls back to its default
+  for setting in TOP_MAP_MAX:80 UNIT_MAP_MAX:50 PULLED_MAX_COMMITS:500 SESSIONS_LOG_MAX_LINES:200 INVENTORY_OLD_DAYS:180; do
+    key=${setting%%:*}; default=${setting#*:}
+    eval "value=\$$key"  # key is one of the fixed names above
+    case "$value" in
+      ""|*[!0-9]*)
+        fail "$key=\"$value\" is not a whole number" "set $key to a whole number (default $default) in $CONF"
+        eval "$key=$default" ;;  # so the checks after this one still run
+    esac
+  done
 }
 
 check_share_mode() {  # files reach the remote only when SHARE allows it
@@ -559,7 +576,7 @@ check_git_setup() {
     fail "the pre-commit check is not active in this clone" \
       "run once: git config core.hooksPath .githooks  (or add .agents/kit/check.sh --staged to your hook manager; install.sh prints the line)"
   fi
-  for config in .claude/settings.json .claude/settings.local.json .codex/hooks.json .agents/hooks.json; do
+  for config in .claude/settings.json .claude/settings.local.json .codex/hooks.json .agents/hooks.json .gemini/settings.json; do
     [ -f "$config" ] || continue
     if grep -qF "$ROOT" "$config" ||
        grep -qE '(/Users/|/home/|[A-Za-z]:[\\/]+Users)' "$config"; then
@@ -728,6 +745,10 @@ check_fixed_names() {  # maps, pointers and skills keep their exact names
 
 run_commands() {  # the ## Run and ## Check blocks of RUN_COMMANDS_MAPS succeed
   [ "$RUN_COMMANDS" = 1 ] || return
+  if [ -z "$RUN_COMMANDS_MAPS" ]; then
+    echo "NOTE --run-commands ran nothing: RUN_COMMANDS_MAPS is empty. Fix: list the maps whose ## Run / ## Check blocks to run in $CONF"
+    return
+  fi
   for map in $RUN_COMMANDS_MAPS; do
     if [ ! -f "$map" ]; then
       fail "RUN_COMMANDS_MAPS names $map, which does not exist" "fix RUN_COMMANDS_MAPS in $CONF"; continue
@@ -780,6 +801,7 @@ notes() {  # hints that never fail: a newer kit, code written without its docs
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 TMP_MAPS="$TMP/maps" TMP_TOKENS="$TMP/tokens" TMP_ENV="$TMP/env" TMP_SIZES="$TMP/sizes" TMP_CMDS="$TMP/cmds"
+check_numbers
 check_maps
 check_skills
 check_share_mode

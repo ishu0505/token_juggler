@@ -8,6 +8,7 @@ Priorities: **quota correctness**, **compatibility**, then **speed**.
 | Path | What | Read first |
 |---|---|---|
 | `src/tokenjuggler/` | Public client, routing, limiter, providers and admin UI | `src/tokenjuggler/AGENTS.md` |
+| `gateway/` | Standalone Rust HTTP inference gateway (`D-002`) | `gateway/AGENTS.md` |
 | `tests/` | Pytest tests with fake providers and Redis | `tests/AGENTS.md` |
 | `experiments/` | Live routing and latency experiments; saved results | `experiments/EXPERIMENTS.agentk.md` |
 | `examples/` | Runnable usage examples | |
@@ -18,6 +19,10 @@ Priorities: **quota correctness**, **compatibility**, then **speed**.
 
 Before working in a folder, read the maps on the path to it.
 Read further files when the task needs them.
+
+Start every reply with one line naming the agent-kit version, repo, level and
+maps read. End every reply with one line naming the maps, skills and tools
+used. When a kit hook gives you these lines, use its words.
 
 ## Code style
 
