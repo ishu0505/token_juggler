@@ -1,0 +1,87 @@
+{
+  "timestamp_utc": "2026-10-06T09:27:18.335526+00:00",
+  "max_generation_requests": 4,
+  "output_cap_per_request": 32,
+  "automatic_retries": false,
+  "fallbacks": false,
+  "databricks_model_discovery": {
+    "status": 401
+  },
+  "quota_backend": "in-process",
+  "results": [
+    {
+      "model": "gemini-3.6-flash",
+      "provider": "google",
+      "model_id": "gemini-3.6-flash",
+      "output_cap": 32,
+      "checks": {
+        "tpm_blocks_without_api_call": true
+      },
+      "wire_api": "genai_interactions",
+      "status": "failed",
+      "error": {
+        "type": "AllRoutesFailed",
+        "detail": "every route for gemini-3.6-flash failed [gemini-3.6-flash@google: rate_limited gemini-3.6-flash@google: RateLimitError: Error code: 429 - {'error': {'message': 'Your project has exceeded a quota. See https://ai.dev/rate-limit to manage your rate limits.', 'code': 'too_many_reque]"
+      },
+      "elapsed_seconds": 1.051
+    },
+    {
+      "model": "gpt-5.6-luna",
+      "provider": "openai",
+      "model_id": "gpt-5.6-luna",
+      "output_cap": 32,
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "provider_generated_expected_text": true,
+        "rpm_blocks_without_second_api_call": true,
+        "task_job_tracking_and_cleanup": true
+      },
+      "wire_api": "openai_responses",
+      "response": {
+        "text": "OK",
+        "usage": {
+          "input_tokens": 10,
+          "output_tokens": 5,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0
+        },
+        "truncated": false,
+        "latency_ms": 2164.529959001811
+      },
+      "status": "passed",
+      "elapsed_seconds": 2.166
+    },
+    {
+      "model": "gemini-3.6-flash",
+      "provider": "databricks",
+      "model_id": "system.ai.gemini-3-6-flash",
+      "output_cap": 32,
+      "checks": {
+        "tpm_blocks_without_api_call": true
+      },
+      "wire_api": "genai_generate_content",
+      "status": "failed",
+      "error": {
+        "type": "AllRoutesFailed",
+        "detail": "every route for gemini-3.6-flash failed [gemini-3.6-flash@databricks: deployment_error gemini-3.6-flash@databricks: ClientError: 401 None. {'error_code': 401, 'message': 'Invalid access token. [ReqId: e6147979-bfcd-45b9-b6f4-51df83978ec5]'}]"
+      },
+      "elapsed_seconds": 0.077
+    },
+    {
+      "model": "gpt-5.6-luna",
+      "provider": "databricks",
+      "model_id": "system.ai.gpt-5-6-luna",
+      "output_cap": 32,
+      "checks": {
+        "tpm_blocks_without_api_call": true
+      },
+      "wire_api": "openai_responses",
+      "status": "failed",
+      "error": {
+        "type": "AllRoutesFailed",
+        "detail": "every route for gpt-5.6-luna failed [gpt-5.6-luna@databricks: deployment_error gpt-5.6-luna@databricks: AuthenticationError: Error code: 401 - {'error_code': 401, 'message': 'Invalid access token. [ReqId: 2ec26168-2433-4b7c-b209-b9abb8466603]'}]"
+      },
+      "elapsed_seconds": 0.063
+    }
+  ]
+}

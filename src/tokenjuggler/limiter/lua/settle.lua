@@ -11,9 +11,13 @@
 local spec = cjson.decode(ARGV[1])
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+if spec.done and spec.done > 0 and redis.call('EXISTS', KEYS[spec.done]) == 1 then
+  return now
+end
 
 for _, adj in ipairs(spec.a or {}) do
-  local key, per_unit, delta = KEYS[adj[1]], adj[2], adj[3]
+  local key, delta = KEYS[adj[1]], adj[3]
+  local per_unit = tonumber(redis.call('GET', KEYS[adj[4]]) or adj[2])
   local tat = tonumber(redis.call('GET', key) or '0')
   if delta < 0 then
     -- A refund never pushes a bucket past full: clamp at now.
@@ -24,12 +28,22 @@ for _, adj in ipairs(spec.a or {}) do
   if tat <= now then
     redis.call('DEL', key)
   else
-    redis.call('SET', key, string.format('%.3f', tat), 'PX', math.ceil(tat - now) + 1000)
+    local ttl = math.ceil(tat - now) + 1000
+    redis.call('SET', key, string.format('%.3f', tat), 'PX', ttl)
+    redis.call('SET', KEYS[adj[4]], tostring(per_unit), 'PX', ttl)
   end
 end
 
 if spec.cc then
   redis.call('ZREM', KEYS[spec.cc[1]], spec.cc[2])
+end
+
+for _, lease in ipairs(spec.cs or {}) do
+  redis.call('ZREM', KEYS[lease[1]], lease[2])
+end
+
+for _, ix in ipairs(spec.ixs or {}) do
+  redis.call('SADD', KEYS[ix[1]], ix[2])
 end
 
 if spec.u then
@@ -50,4 +64,5 @@ if spec.x then
   redis.call('XADD', KEYS[spec.x[1]], 'MAXLEN', '~', spec.x[2], '*', unpack(spec.x[3]))
 end
 
+if spec.done and spec.done > 0 then redis.call('SET', KEYS[spec.done], '1', 'PX', 3600000) end
 return now

@@ -59,6 +59,14 @@ models:
 # then the shared pool (whatever isn't reserved), then reserves lent while idle.
 projects:
   search-svc:              # user-facing: guaranteed 40%, lent out while idle
+    # Absolute budgets across routes; choose a task_id in your application.
+    limits: {rpm: 150, tpm: 150000, max_concurrent: 10}
+    tasks:
+      interactive:
+        limits: {rpm: 120, tpm: 100000, max_concurrent: 8}
+      batch:
+        limits: {rpm: 30, tpm: 50000, max_concurrent: 3}
+    # Optional task.reserve uses these absolute limits; zero is not pause.
     reserve: 0.4
     lend_idle: true
   chat-svc:                # guaranteed 20%, never lent

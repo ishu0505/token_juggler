@@ -1,0 +1,49 @@
+{
+  "timestamp_utc": "2026-10-06T09:15:39.372705+00:00",
+  "max_provider_requests": 1,
+  "output_cap_per_request": 16,
+  "automatic_retries": false,
+  "quota_backend": "fakeredis executing Redis Lua; live provider network",
+  "providers": {
+    "gemini": {
+      "credential_variable": "GOOGLE_AI_STUDIO_API_KEY",
+      "present": true,
+      "model": "gemini-3.1-flash-lite",
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "paused_blocks_without_api_call": true,
+        "stream_holds_concurrency_and_visible_active": true,
+        "live_pause_blocks_new_calls": true,
+        "existing_stream_finishes_after_live_pause": true,
+        "stream_releases_all_concurrency": true,
+        "task_job_usage_tracking": true
+      },
+      "stream": {
+        "text": "OK.",
+        "provider_usage": {
+          "input_tokens": 5,
+          "output_tokens": 2
+        }
+      },
+      "tracked_usage": [
+        {
+          "project": "smoke-gemini",
+          "deployment": "gemini@google",
+          "task_id": "stream",
+          "requests": 1,
+          "errors": 0,
+          "input_tokens": 7,
+          "output_tokens": 16,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0,
+          "unpriced": 1,
+          "estimated_requests": 1,
+          "avg_latency_ms": 1530.0,
+          "avg_overhead_ms": 0.0,
+          "cost_usd": 0.0
+        }
+      ],
+      "status": "passed"
+    }
+  }
+}

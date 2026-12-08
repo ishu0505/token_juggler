@@ -1,0 +1,37 @@
+{
+  "timestamp_utc": "2026-10-06T09:07:46.156480+00:00",
+  "max_provider_requests": 4,
+  "output_cap_per_request": 16,
+  "automatic_retries": false,
+  "quota_backend": "fakeredis executing Redis Lua; live provider network",
+  "providers": {
+    "gpt": {
+      "credential_variable": "OPENAI_API_KEY",
+      "present": true,
+      "model": "gpt-4.1-nano",
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "paused_blocks_without_api_call": true
+      },
+      "status": "failed",
+      "error": {
+        "type": "AllRoutesFailed",
+        "detail": "every route for gpt failed [gpt@openai: transient gpt@openai: APIConnectionError: Connection error.]"
+      }
+    },
+    "gemini": {
+      "credential_variable": "GOOGLE_AI_STUDIO_API_KEY",
+      "present": true,
+      "model": "gemini-2.5-flash-lite",
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "paused_blocks_without_api_call": true
+      },
+      "status": "failed",
+      "error": {
+        "type": "AllRoutesFailed",
+        "detail": "every route for gemini failed [gemini@google: transient gemini@google: ConnectError: [Errno 8] nodename nor servname provided, or not known]"
+      }
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "timestamp_utc": "2026-10-06T09:09:46.525293+00:00",
+  "max_provider_requests": 4,
+  "output_cap_per_request": 16,
+  "automatic_retries": false,
+  "quota_backend": "fakeredis executing Redis Lua; live provider network",
+  "providers": {
+    "gpt": {
+      "credential_variable": "OPENAI_API_KEY",
+      "present": true,
+      "model": "gpt-4.1-nano",
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "paused_blocks_without_api_call": true,
+        "rpm_blocks_without_api_call": true,
+        "stream_holds_concurrency_and_visible_active": true,
+        "live_pause_blocks_new_calls": true,
+        "existing_stream_finishes_after_live_pause": true,
+        "stream_releases_all_concurrency": true,
+        "task_job_usage_tracking": true
+      },
+      "normal": {
+        "text": "OK",
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 2,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0
+        },
+        "truncated": false
+      },
+      "stream": {
+        "text": "OK",
+        "provider_usage": {
+          "input_tokens": 11,
+          "output_tokens": 2
+        }
+      },
+      "tracked_usage": [
+        {
+          "project": "smoke-gpt",
+          "deployment": "gpt@openai",
+          "task_id": "one-shot",
+          "requests": 1,
+          "errors": 0,
+          "input_tokens": 11,
+          "output_tokens": 2,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0,
+          "unpriced": 1,
+          "estimated_requests": 0,
+          "avg_latency_ms": 3254.0,
+          "avg_overhead_ms": 0.839,
+          "cost_usd": 0.0
+        },
+        {
+          "project": "smoke-gpt",
+          "deployment": "gpt@openai",
+          "task_id": "stream",
+          "requests": 1,
+          "errors": 0,
+          "input_tokens": 5,
+          "output_tokens": 16,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0,
+          "unpriced": 1,
+          "estimated_requests": 1,
+          "avg_latency_ms": 3551.0,
+          "avg_overhead_ms": 0.0,
+          "cost_usd": 0.0
+        }
+      ],
+      "status": "passed"
+    },
+    "gemini": {
+      "credential_variable": "GOOGLE_AI_STUDIO_API_KEY",
+      "present": true,
+      "model": "gemini-2.5-flash-lite",
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "paused_blocks_without_api_call": true
+      },
+      "status": "failed",
+      "error": {
+        "type": "AllRoutesFailed",
+        "detail": "every route for gemini failed [gemini@google: deployment_error gemini@google: ClientError: 404 NOT_FOUND. {'error': {'code': 404, 'message': 'This model models/gemini-2.5-flash-lite is no longer available to new users. Please update your code to use models/gemini]"
+      }
+    }
+  }
+}

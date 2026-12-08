@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- agent-kit: interactive from=00-overview.agentk.md source_commit=f614752425d9f096f848c3971f3f512c004b9cf7 built=2026-11-10 -->
+<title>From a model request to a tracked response · tokenjuggler</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style>
+</head><body><main>
+<nav class="top" aria-label="Pages"><a href="index.html">All interactive docs</a> <a href="00-start-here.html">Previous</a> <a href="01-setup-and-first-call.html">Next</a> <a href="../00-overview.agentk.md">Text version</a></nav>
+<header><h1>From a model request to a tracked response</h1><p class="meta">tokenjuggler · source f614752425d9 · built 2026-11-10</p><p>Tokenjuggler is a Python library for routing model calls and sharing quota safely.
+Your application calls provider endpoints directly. Redis optionally shares accounting and central configuration between workers.
+The optional admin server manages configuration and reads runtime data. It is separate from the provider request path.</p></header>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#example">Concrete example</a></li><li><a href="#map">The parts</a></li><li><a href="#flow">Follow the example</a></li><li><a href="#details">How the parts work</a></li><li><a href="#failures">When it fails</a></li><li><a href="#code">Code references</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+<section id="example"><h2>A concrete example</h2><p>This invented service asks logical model <code>demo</code> to name a planet. It has a primary and secondary provider route.
+The primary is at quota, so the router admits the secondary. The response might be <code>Mars</code>.
+The same quota keys prevent another worker from spending already reserved room.
+See chapter 01 for a complete configuration and application entry point.</p></section>
+<section id="map"><h2>The parts</h2><p>Choose a part to read its role and code reference.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 390" role="img" aria-label="parts"><defs><marker id="arrow-parts" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Load the client and routes"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Load the client and</text><text x="100" y="61" text-anchor="middle">routes</text></g><g data-node="n1" aria-label="Resolve request identity and content"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Resolve request</text><text x="300" y="61" text-anchor="middle">identity and content</text></g><g data-node="n2" aria-label="Choose capable candidates"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Choose capable</text><text x="500" y="61" text-anchor="middle">candidates</text></g><g data-node="n3" aria-label="Select and reserve one route"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Select and reserve one</text><text x="500" y="191" text-anchor="middle">route</text></g><g data-node="n4" aria-label="Call the provider"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Call the provider</text></g><g data-node="n5" aria-label="Settle and record the attempt"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Settle and record the</text><text x="100" y="191" text-anchor="middle">attempt</text></g><g data-node="n6" aria-label="Finish runtime and resources"><rect x="10" y="270" width="180" height="90" rx="8"/><text x="100" y="302" text-anchor="middle">Finish runtime and</text><text x="100" y="321" text-anchor="middle">resources</text></g><path class="arrow" style="marker-end:url(#arrow-parts)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M210,185 L190,185"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M100,230 L100,270"/></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Load the client and routes</strong><p><code>from_config()</code> reads local YAML; <code>connect()</code> instead fetches versioned YAML from Redis. Both build a registry and routing objects. Code: <a href="../../src/tokenjuggler/client.py#L48">src/tokenjuggler/client.py:48</a></p></template><template data-info="n1"><strong>Resolve request identity and content</strong><p><code>generate()</code> creates typed parts, resolves task/job identity, and starts an observation. Code: <a href="../../src/tokenjuggler/client.py#L203">src/tokenjuggler/client.py:203</a></p></template><template data-info="n2"><strong>Choose capable candidates</strong><p><code>Router.generate()</code> checks model capabilities, fallback models, and estimated reservation costs. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a></p></template><template data-info="n3"><strong>Select and reserve one route</strong><p><code>Limiter.acquire()</code> asks the backend for one atomic route admission across every quota scope. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L263">src/tokenjuggler/limiter/<strong>init</strong>.py:263</a></p></template><template data-info="n4"><strong>Call the provider</strong><p>The chosen adapter translates the request into the provider protocol. Native clients use their separate HTTP routing path. Code: <a href="../../src/tokenjuggler/adapters/__init__.py#L26">src/tokenjuggler/adapters/<strong>init</strong>.py:26</a></p></template><template data-info="n5"><strong>Settle and record the attempt</strong><p>The router supplies actual usage to the limiter/tracker, then builds a response. Redis settlement also stores usage. Code: <a href="../../src/tokenjuggler/router.py#L182">src/tokenjuggler/router.py:182</a></p></template><template data-info="n6"><strong>Finish runtime and resources</strong><p>The client closes the call observation in a finally block. Application shutdown closes owned streams, SDK clients, and backend. Code: <a href="../../src/tokenjuggler/client.py#L298">src/tokenjuggler/client.py:298</a></p></template></div></section>
+<section id="flow"><h2>Follow the example</h2><p>This is an invented local simulation. Next and Play show each step; they do not call providers or Redis.</p><div class="card" data-stepper><figure class="diagram"><svg viewBox="0 0 600 390" role="img" aria-label="steps"><defs><marker id="arrow-steps" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Load the client and routes"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Load the client and</text><text x="100" y="61" text-anchor="middle">routes</text></g><g data-node="n1" aria-label="Resolve request identity and content"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Resolve request</text><text x="300" y="61" text-anchor="middle">identity and content</text></g><g data-node="n2" aria-label="Choose capable candidates"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Choose capable</text><text x="500" y="61" text-anchor="middle">candidates</text></g><g data-node="n3" aria-label="Select and reserve one route"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Select and reserve one</text><text x="500" y="191" text-anchor="middle">route</text></g><g data-node="n4" aria-label="Call the provider"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Call the provider</text></g><g data-node="n5" aria-label="Settle and record the attempt"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Settle and record the</text><text x="100" y="191" text-anchor="middle">attempt</text></g><g data-node="n6" aria-label="Finish runtime and resources"><rect x="10" y="270" width="180" height="90" rx="8"/><text x="100" y="302" text-anchor="middle">Finish runtime and</text><text x="100" y="321" text-anchor="middle">resources</text></g><path class="arrow" style="marker-end:url(#arrow-steps)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M210,185 L190,185"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M100,230 L100,270"/></svg></figure><div class="step" data-title="Load the client and routes" data-hot="n0"><p><code>from_config()</code> reads local YAML; <code>connect()</code> instead fetches versioned YAML from Redis. Both build a registry and routing objects. Code: <a href="../../src/tokenjuggler/client.py#L48">src/tokenjuggler/client.py:48</a></p><p><strong>Invented example state:</strong> <code>Config: demo / tutorial</code></p></div><div class="step" data-title="Resolve request identity and content" data-hot="n1"><p><code>generate()</code> creates typed parts, resolves task/job identity, and starts an observation. Code: <a href="../../src/tokenjuggler/client.py#L203">src/tokenjuggler/client.py:203</a></p><p><strong>Invented example state:</strong> <code>Request: Name one planet</code></p></div><div class="step" data-title="Choose capable candidates" data-hot="n2"><p><code>Router.generate()</code> checks model capabilities, fallback models, and estimated reservation costs. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a></p><p><strong>Invented example state:</strong> <code>Candidates: primary, secondary</code></p></div><div class="step" data-title="Select and reserve one route" data-hot="n3"><p><code>Limiter.acquire()</code> asks the backend for one atomic route admission across every quota scope. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L263">src/tokenjuggler/limiter/<strong>init</strong>.py:263</a></p><p><strong>Invented example state:</strong> <code>Primary full → secondary held</code></p></div><div class="step" data-title="Call the provider" data-hot="n4"><p>The chosen adapter translates the request into the provider protocol. Native clients use their separate HTTP routing path. Code: <a href="../../src/tokenjuggler/adapters/__init__.py#L26">src/tokenjuggler/adapters/<strong>init</strong>.py:26</a></p><p><strong>Invented example state:</strong> <code>Provider text: Mars</code></p></div><div class="step" data-title="Settle and record the attempt" data-hot="n5"><p>The router supplies actual usage to the limiter/tracker, then builds a response. Redis settlement also stores usage. Code: <a href="../../src/tokenjuggler/router.py#L182">src/tokenjuggler/router.py:182</a></p><p><strong>Invented example state:</strong> <code>Usage: 80 input, 12 output</code></p></div><div class="step" data-title="Finish runtime and resources" data-hot="n6"><p>The client closes the call observation in a finally block. Application shutdown closes owned streams, SDK clients, and backend. Code: <a href="../../src/tokenjuggler/client.py#L298">src/tokenjuggler/client.py:298</a></p><p><strong>Invented example state:</strong> <code>Observation: removed on finish</code></p></div></div></section>
+<section id="details"><h2>How the parts work</h2><h3 id="the-main-parts-and-their-boundaries">The main parts and their boundaries</h3>
+<p><code>client.py</code> exposes the public async API, local/central construction, context, reporting, and cleanup.
+<code>settings.py</code> validates YAML; <code>registry.py</code> resolves credentials, endpoints, capabilities, and deployment overrides.
+<code>types.py</code> defines shared requests, parts, responses, and token usage. <code>estimate.py</code> guesses reservation cost without a network tokenizer.
+<code>router.py</code> coordinates unified route choice, failures, waits, provider attempts, settlement, and responses.
+<code>limiter/</code> constructs accounting plans. <code>backend.py</code> implements Redis or local memory; Lua scripts perform shared admission, renewal, settlement, and observations.
+<code>adapters/</code> converts unified requests to wire APIs. <code>native/</code> wraps real SDK HTTP calls and owns native stream lifetime.
+<code>central.py</code> publishes and reads shared configuration. <code>runtime.py</code> writes expiring call/worker observations.
+<code>tracking.py</code> prepares usage records and rollup queries. An application callback can export some attempt paths to another store.
+<code>cli.py</code>, <code>templates/</code>, and <code>ui/</code> support configuration and administration. <code>utils/logger.py</code> supplies log handlers.
+Tests use controlled providers; experiments/examples can make live calls. Packaging keeps the SDKs and UI optional.</p>
+<h3 id="which-data-moves-where">Which data moves where</h3>
+<p>Prompts, files, and provider credentials go from application memory to the selected provider as required by its API.
+Quota plans, version checks, usage counters, and runtime identities go to Redis when configured.
+The admin browser reads and edits config through the Python server; it does not receive application prompt payloads through runtime data.
+An external SQL database is not built in. Your callback can write records to a store you operate.
+The deployment/network/identity stack used by a production caller is not shown in this repo.</p>
+<h3 id="essential-invariants">Essential invariants</h3>
+<p>Reserve before calling. Select and reserve against the same shared state. Refund to the source that paid.
+Keep native stream holds until completion or close. Settle each hold once, with bounded replay protection in Redis.
+Use Redis for independent workers sharing quota; separate local clients do not coordinate automatically.
+Configuration updates must retain debt and the cleanup context of existing holds.
+Unknown provider usage may remain estimated. A successful model answer does not imply an external storage callback succeeded.</p></section>
+
+<section id="failures"><h2>When it fails</h2><div class="card" data-toggle><div data-state="Normal result"><p>A unified response includes text, served model/deployment/provider, usage, optional cost, attempts, timing, truncation, parsed data, and raw result.
+Native SDKs keep their own response shapes. Usage and runtime views explain accounting and liveness through separate records.</p></div><div data-state="Failure and edge cases"><p>Full routes can wait or spill to another route/fallback. Provider failures can move routing onward; malformed requests stop.
+Cancellation may leave upstream work running. Cleanup releases slots while retaining conservative usage.
+Redis, provider HTTP, runtime reporting, and application sinks have separate failure boundaries; there is no transaction spanning all four.</p></div></div></section>
+<section id="code"><h2>Where to read the code</h2><p>Source learning doc: <a href="../00-overview.agentk.md">00-overview.agentk.md</a>.</p><ol>
+<li><strong>Load the client and routes.</strong> <code>from_config()</code> reads local YAML; <code>connect()</code> instead fetches versioned YAML from Redis. Both build a registry and routing objects. Code: <a href="../../src/tokenjuggler/client.py#L48">src/tokenjuggler/client.py:48</a>.</li>
+<li><strong>Resolve request identity and content.</strong> <code>generate()</code> creates typed parts, resolves task/job identity, and starts an observation. Code: <a href="../../src/tokenjuggler/client.py#L203">src/tokenjuggler/client.py:203</a>.</li>
+<li><strong>Choose capable candidates.</strong> <code>Router.generate()</code> checks model capabilities, fallback models, and estimated reservation costs. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a>.</li>
+<li><strong>Select and reserve one route.</strong> <code>Limiter.acquire()</code> asks the backend for one atomic route admission across every quota scope. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L263">src/tokenjuggler/limiter/<strong>init</strong>.py:263</a>.</li>
+<li><strong>Call the provider.</strong> The chosen adapter translates the request into the provider protocol. Native clients use their separate HTTP routing path. Code: <a href="../../src/tokenjuggler/adapters/__init__.py#L26">src/tokenjuggler/adapters/<strong>init</strong>.py:26</a>.</li>
+<li><strong>Settle and record the attempt.</strong> The router supplies actual usage to the limiter/tracker, then builds a response. Redis settlement also stores usage. Code: <a href="../../src/tokenjuggler/router.py#L182">src/tokenjuggler/router.py:182</a>.</li>
+<li><strong>Finish runtime and resources.</strong> The client closes the call observation in a finally block. Application shutdown closes owned streams, SDK clients, and backend. Code: <a href="../../src/tokenjuggler/client.py#L298">src/tokenjuggler/client.py:298</a>.</li>
+</ol></section>
+<section id="quiz"><h2>Quiz</h2><p>Six questions: two easy, two medium, two hard. Choose an answer to reveal the explanation.</p><div id="quiz-list"></div><div id="score" aria-live="polite"><span>0 of 6 answered</span></div></section>
+</main><script type="application/json" id="quiz-data">[{"level": "easy", "q": "What problem does tokenjuggler solve?", "options": ["Training provider models inside a Redis server", "Routing calls while coordinating quotas and usage", "Hosting every application behind a new API gateway", "Replacing every provider account with one browser login"], "answer": 1, "why": "The client composes routing, limiter, adapters, and tracking inside the app. src/tokenjuggler/client.py:48"}, {"level": "easy", "q": "What identifies the route that served an answer?", "options": ["Only the original user job identifier", "Only the central configuration YAML text", "The file path of the application entry point", "The deployment on the response"], "answer": 3, "why": "Response includes the actual served deployment, not just the requested model. src/tokenjuggler/types.py:142"}, {"level": "medium", "q": "Why must multiple workers share Redis?", "options": ["Independent local counters cannot enforce one combined quota", "The provider requires all prompt bytes to be stored in Redis", "The UI needs one Redis key for each word of model output", "The YAML parser cannot load a local file in two processes"], "answer": 0, "why": "Shared accounting coordinates attempts; local state alone is independent. src/tokenjuggler/client.py:48"}, {"level": "medium", "q": "What happens before an eligible provider is called?", "options": ["The tracker waits for exact usage from the completed answer", "The admin UI approves the prompt in a browser dialog", "The limiter reserves every required quota scope", "The provider clears all previous worker reservations"], "answer": 2, "why": "Admission precedes remote quota consumption. src/tokenjuggler/limiter/__init__.py:263"}, {"level": "hard", "q": "Why can a stream keep a slot after its headers arrive?", "options": ["Headers prove the complete provider result was already consumed", "The provider stream is still active and needs ownership", "The UI cannot show any call until every stream is closed", "The namespace gives each chunk a separate independent quota"], "answer": 1, "why": "Headers begin a stream response; finalization owns settlement. src/tokenjuggler/native/transport.py:329"}, {"level": "hard", "q": "Why is there no single transaction for a full call?", "options": ["Lua scripts automatically wrap every provider HTTP transaction", "An on_call callback can roll back remote generation afterward", "A job label makes every remote request execute exactly once", "Provider work, Redis, and external sinks are separate operations"], "answer": 3, "why": "Redis atomicity covers accounting operations, not remote generation or callback storage. src/tokenjuggler/router.py:182"}]</script>
+<script>
+(function () {
+  // Before / after toggles.
+  document.querySelectorAll("[data-toggle]").forEach(function (box) {
+    var states = Array.prototype.slice.call(box.querySelectorAll(":scope > [data-state]"));
+    if (!states.length) return;
+    var bar = document.createElement("div"); bar.className = "controls";
+    var buttons = states.map(function (state, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = state.getAttribute("data-state");
+      b.addEventListener("click", function () { show(i); }); bar.appendChild(b); return b;
+    });
+    box.insertBefore(bar, box.firstChild);
+    function show(i) {
+      states.forEach(function (s, j) { s.hidden = j !== i; buttons[j].setAttribute("aria-pressed", String(j === i)); });
+    }
+    show(0);
+  });
+
+  // Clickable diagrams: a [data-node] in the SVG shows <template data-info>
+  // with the same id in the card's .panel.
+  document.querySelectorAll("[data-explore]").forEach(function (box) {
+    var panel = box.querySelector(".panel"); if (!panel) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    function pick(node) {
+      nodes.forEach(function (n) { n.classList.toggle("on", n === node); });
+      var info = box.querySelector('template[data-info="' + node.getAttribute("data-node") + '"]');
+      panel.textContent = "";
+      if (info) panel.appendChild(info.content.cloneNode(true));
+    }
+    nodes.forEach(function (node) {
+      node.setAttribute("tabindex", "0"); node.setAttribute("role", "button");
+      node.addEventListener("click", function () { pick(node); });
+      node.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(node); } });
+    });
+  });
+
+  // Step-through. A step's data-hot lights those [data-node] parts of the
+  // card's diagram. Play walks through the steps by itself.
+  document.querySelectorAll("[data-stepper]").forEach(function (box) {
+    var steps = Array.prototype.slice.call(box.querySelectorAll(":scope > .step"));
+    if (!steps.length) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    var bar = document.createElement("div"); bar.className = "controls";
+    function button(text) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; bar.appendChild(b); return b; }
+    var prev = button("← Back"), next = button("Next →"), play = button("▶ Play");
+    var label = document.createElement("span"); label.className = "progress"; label.setAttribute("aria-live", "polite");
+    bar.appendChild(label);
+    box.insertBefore(bar, box.firstChild);
+    var at = 0, timer = null;
+    function show() {
+      steps.forEach(function (s, j) { s.classList.toggle("on", j === at); });
+      var hot = " " + (steps[at].getAttribute("data-hot") || "") + " ";
+      nodes.forEach(function (n) { n.classList.toggle("on", hot.indexOf(" " + n.getAttribute("data-node") + " ") >= 0); });
+      prev.disabled = at === 0; next.disabled = at === steps.length - 1;
+      label.textContent = "Step " + (at + 1) + " of " + steps.length + ": " + (steps[at].getAttribute("data-title") || "");
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; play.textContent = "▶ Play"; } }
+    prev.addEventListener("click", function () { stop(); if (at > 0) { at--; show(); } });
+    next.addEventListener("click", function () { stop(); if (at < steps.length - 1) { at++; show(); } });
+    play.addEventListener("click", function () {
+      if (timer) { stop(); return; }
+      if (at === steps.length - 1) at = 0;
+      play.textContent = "❚❚ Pause"; show();
+      timer = setInterval(function () { if (at < steps.length - 1) { at++; show(); } else { stop(); } }, 1800);
+    });
+    show();
+  });
+
+  // Quiz.
+  var data = [];
+  try { data = JSON.parse(document.getElementById("quiz-data").textContent); } catch (e) { data = []; }
+  var list = document.getElementById("quiz-list"), score = document.querySelector("#score span");
+  var answered = 0, right = 0, letters = "ABCD";
+  function update() { score.textContent = answered + " of " + data.length + " answered, " + right + " right"; }
+  data.forEach(function (item, n) {
+    var box = document.createElement("div"); box.className = "q";
+    var level = document.createElement("div"); level.className = "level " + item.level;
+    level.textContent = (n + 1) + " · " + item.level;
+    var ask = document.createElement("div"); ask.className = "ask"; ask.textContent = item.q;
+    var why = document.createElement("div"); why.className = "why";
+    box.appendChild(level); box.appendChild(ask);
+    var buttons = item.options.map(function (text, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "opt";
+      b.textContent = letters[i] + ". " + text;
+      b.addEventListener("click", function () {
+        if (box.classList.contains("done")) return;
+        box.classList.add("done"); answered++;
+        if (i === item.answer) right++;
+        b.classList.add(i === item.answer ? "right" : "wrong");
+        buttons[item.answer].classList.add("right");
+        why.textContent = (i === item.answer ? "Right. " : "Not quite: the answer is " + letters[item.answer] + ". ") + item.why;
+        update();
+      });
+      box.appendChild(b); return b;
+    });
+    box.appendChild(why); list.appendChild(box);
+  });
+  update();
+})();
+</script>
+</body></html>

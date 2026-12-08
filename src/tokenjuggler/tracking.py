@@ -14,9 +14,11 @@ an `on_call` sink (Postgres, OTel, ...), which receives every record.
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 from tokenjuggler.limiter import UsageWrite
 from tokenjuggler.limiter.backend import Backend
@@ -32,7 +34,7 @@ GRANULARITY = {
 STREAM_MAXLEN = 100_000
 USAGE_FIELDS = (
     "requests", "errors", "input_tokens", "output_tokens", "reasoning_tokens",
-    "cached_input_tokens", "cost_micro_usd", "unpriced", "latency_ms_sum", "overhead_us_sum",
+    "cached_input_tokens", "cost_micro_usd", "unpriced", "estimated_requests", "latency_ms_sum", "overhead_us_sum",
 )
 
 
@@ -64,6 +66,8 @@ class CallRecord:
     latency_ms: float = 0.0  # the provider call
     overhead_ms: float = 0.0  # tokenjuggler's own time before the call (limiter)
     job_id: str | None = None
+    task_id: str | None = None
+    usage_estimated: bool = False
     error: str = ""
     at: float = field(default_factory=time.time)
 
@@ -87,24 +91,32 @@ class Tracker:
         for gran, (seconds, ttl_ms) in GRANULARITY.items():
             bucket = int(record.at // seconds)
             rollups.append((self._key("u", project, record.deployment, gran, str(bucket)), ttl_ms))
+            if record.task_id:
+                rollups.append((self._key("ut", quote(project, safe=""), record.task_id,
+                                          record.deployment, gran, str(bucket)), ttl_ms))
         u = record.usage
         return UsageWrite(
             rollup_keys=rollups,
             fields={
                 "requests": 1,
+                "estimated_requests": int(record.usage_estimated),
                 "errors": 0 if record.outcome == "ok" else 1,
                 "input_tokens": u.input_tokens,
                 "output_tokens": u.output_tokens,
                 "reasoning_tokens": u.reasoning_tokens,
                 "cached_input_tokens": u.cached_input_tokens,
                 "cost_micro_usd": round((record.cost_usd or 0) * 1_000_000),
-                "unpriced": 1 if record.cost_usd is None and record.outcome == "ok" else 0,
+                "unpriced": int(record.cost_usd is None and
+                                 (record.outcome == "ok" or record.usage_estimated)),
                 # Sums, so averages can be read back from any time bucket.
                 "latency_ms_sum": round(record.latency_ms),
                 "overhead_us_sum": round(record.overhead_ms * 1000),
             },
             index=(self._key("u", "idx"), f"{project}|{record.deployment}"),
             stream=(self._key("calls"), STREAM_MAXLEN, record.as_stream_entry()),
+            extra_indexes=((self._key("ut", "idx"),
+                            json.dumps([project, record.task_id, record.deployment])),)
+            if record.task_id else (),
         )
 
     async def usage(
@@ -113,6 +125,7 @@ class Tracker:
         project: str | None = None,
         since: datetime | timedelta = timedelta(hours=24),
         granularity: str = "hour",
+        by_task: bool = False,
     ) -> list[dict]:
         """Totals per (project, deployment) since a point in time, oldest
         bucket included. `project=None` means every project."""
@@ -123,15 +136,20 @@ class Tracker:
             else since.astimezone(UTC).timestamp()
         )
         buckets = [str(b) for b in range(int(start // seconds), int(now // seconds) + 1)]
-        pairs = sorted(await self._backend.members(self._key("u", "idx")))
+        pairs = sorted(await self._backend.members(self._key("ut" if by_task else "u", "idx")))
         rows = []
         for pair in pairs:
-            proj, _, deployment = pair.partition("|")
+            task_id = None
+            if by_task:
+                proj, task_id, deployment = json.loads(pair)
+            else:
+                proj, _, deployment = pair.partition("|")
             if project is not None and proj != project:
                 continue
-            hashes = await self._backend.read_hashes(
-                [self._key("u", proj, deployment, granularity, b) for b in buckets]
-            )
+            keys = ([self._key("ut", quote(proj, safe=""), task_id, deployment, granularity, b)
+                     for b in buckets] if by_task else
+                    [self._key("u", proj, deployment, granularity, b) for b in buckets])
+            hashes = await self._backend.read_hashes(keys)
             # Zero counters are never written, so every field starts at 0 here.
             totals: dict[str, int] = dict.fromkeys(USAGE_FIELDS, 0)
             seen = False
@@ -148,6 +166,7 @@ class Tracker:
             rows.append({
                 "project": None if proj == "-" else proj,
                 "deployment": deployment,
+                **({"task_id": task_id} if by_task else {}),
                 **totals,
                 "cost_usd": micro / 1_000_000,
             })

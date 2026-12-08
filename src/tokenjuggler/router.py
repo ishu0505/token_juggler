@@ -39,7 +39,7 @@ from tokenjuggler.estimate import estimate_input_tokens, reservation_cost
 from tokenjuggler.limiter import Cost, Limiter
 from tokenjuggler.registry import Deployment, Model, Registry
 from tokenjuggler.tracking import CallRecord, Tracker, cost_usd
-from tokenjuggler.types import Attempt, Request, Response
+from tokenjuggler.types import Attempt, Request, Response, Usage
 from tokenjuggler.utils.logger import get_logger
 
 log = get_logger("tokenjuggler.router")
@@ -136,7 +136,8 @@ class Router:
                         ))
                     t_acquire = time.perf_counter()
                     hold, result = await self.limiter.acquire(
-                        candidates, costs, strategy=model.routing.strategy, rr_scope=model.name
+                        candidates, costs, strategy=model.routing.strategy, rr_scope=model.name,
+                        task_id=request.task_id, job_id=request.job_id,
                     )
                     timing["limiter"] += (time.perf_counter() - t_acquire) * 1000
                     if hold is None:
@@ -145,7 +146,11 @@ class Router:
                             wait = result.wait_ms / 1000
                             shortest_wait = wait if shortest_wait is None else min(shortest_wait, wait)
                         break
-                    response = await self._attempt(request, hold, attempts, failures, timing)
+                    try:
+                        response = await self._attempt(request, hold, attempts, failures, timing)
+                    finally:
+                        if not hold.settled:
+                            await asyncio.shield(self.limiter.settle(hold, actual=hold.cost))
                     if response is not None:
                         response.attempts = attempts
                         total = (time.perf_counter() - t_start) * 1000
@@ -163,7 +168,7 @@ class Router:
                     + "; ".join(dict.fromkeys(blocked)), attempts
                 )
             remaining = deadline - time.monotonic()
-            if shortest_wait > remaining:
+            if remaining <= 0:
                 raise QuotaExceeded(
                     f"every route for {request.model} is full; next capacity in "
                     f"{shortest_wait:.1f}s, over the {max_wait:.0f}s wait limit",
@@ -171,7 +176,7 @@ class Router:
                 )
             # Jitter so a crowd of waiters doesn't wake in lockstep.
             t_wait = time.perf_counter()
-            await asyncio.sleep(shortest_wait + random.uniform(0, 0.05))
+            await asyncio.sleep(min(shortest_wait, remaining, 0.25) + random.uniform(0, 0.05))
             timing["queue_wait"] += (time.perf_counter() - t_wait) * 1000
 
     async def _attempt(self, request, hold, attempts, failures, timing) -> Response | None:
@@ -180,7 +185,11 @@ class Router:
         dep: Deployment = hold.deployment
         adapter: Adapter = self.adapters[dep.api]
         started = time.perf_counter()
+        sent = False
         try:
+            if request.runtime:
+                await request.runtime.update("active", dep.id, config_version=self.limiter.config_version)
+            sent = True
             result = await adapter.call(dep, request)
         except AdapterError as error:
             latency = (time.perf_counter() - started) * 1000
@@ -189,12 +198,14 @@ class Router:
             record = CallRecord(
                 project=self.limiter.project, model=dep.model, deployment=dep.id,
                 provider=dep.provider.value, outcome=outcome, latency_ms=latency,
-                job_id=request.job_id, error=str(error)[:500],
+                job_id=request.job_id, task_id=request.task_id, error=str(error)[:500],
             )
             await self.limiter.settle(
                 hold, actual=None, sent=error.sent, usage=self.tracker.usage_write(record)
             )
             await self._emit(record)
+            if request.runtime:
+                await request.runtime.update("waiting")
             attempts.append(Attempt(dep.id, outcome, str(error)[:200]))
             if isinstance(error, BadRequest):
                 raise
@@ -211,6 +222,23 @@ class Router:
                 if self._defaults.retry.enabled:
                     await asyncio.sleep(self._backoff(failures[dep.id]))
             return None
+        except BaseException as error:
+            # The upstream may still have generated tokens after cancellation.
+            # Retain the reservation, but release every concurrency scope.
+            reserved_usage = Usage(hold.cost.input_tokens, hold.cost.output_tokens) if sent else Usage()
+            record = CallRecord(
+                project=self.limiter.project, model=dep.model, deployment=dep.id,
+                provider=dep.provider.value,
+                outcome="cancelled" if isinstance(error, asyncio.CancelledError) else "error",
+                usage=reserved_usage, usage_estimated=sent,
+                cost_usd=cost_usd(dep.price, reserved_usage),
+                job_id=request.job_id, task_id=request.task_id,
+            )
+            await asyncio.shield(self.limiter.settle(
+                hold, actual=hold.cost if sent else None, sent=sent,
+                usage=self.tracker.usage_write(record)
+            ))
+            raise
 
         latency = (time.perf_counter() - started) * 1000
         timing["provider"] = latency
@@ -218,7 +246,7 @@ class Router:
         record = CallRecord(
             project=self.limiter.project, model=dep.model, deployment=dep.id,
             provider=dep.provider.value, outcome="ok", usage=result.usage, cost_usd=cost,
-            latency_ms=latency, job_id=request.job_id,
+            latency_ms=latency, job_id=request.job_id, task_id=request.task_id,
             # Overhead so far; the settle below is the only part not yet counted.
             overhead_ms=timing["limiter"],
         )

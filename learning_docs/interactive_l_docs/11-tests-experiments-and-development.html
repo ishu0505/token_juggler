@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- agent-kit: interactive from=11-tests-experiments-and-development.agentk.md source_commit=f614752425d9f096f848c3971f3f512c004b9cf7 built=2026-11-10 -->
+<title>Verify behavior and change the library safely · tokenjuggler</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style>
+</head><body><main>
+<nav class="top" aria-label="Pages"><a href="index.html">All interactive docs</a> <a href="10-operations-and-troubleshooting.html">Previous</a> <a href="../11-tests-experiments-and-development.agentk.md">Text version</a></nav>
+<header><h1>Verify behavior and change the library safely</h1><p class="meta">tokenjuggler · source f614752425d9 · built 2026-11-10</p><p>Tests check routing and accounting with controlled providers and fake Redis.
+Live experiments measure real routes and can spend money or alter their configured Redis namespace.
+CI checks supported Python versions and optional dependency packaging.
+Use the tests that exercise a changed contract, and keep live experiments separate from offline checks.</p></header>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#example">Concrete example</a></li><li><a href="#map">The parts</a></li><li><a href="#flow">Follow the example</a></li><li><a href="#details">How the parts work</a></li><li><a href="#failures">When it fails</a></li><li><a href="#code">Code references</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+<section id="example"><h2>A concrete example</h2><p>From this repository, run the existing offline checks:</p>
+<pre><code class="language-sh">uv sync --locked
+uv run ruff check src tests
+uv run pytest -q
+sh .agents/kit/check.sh
+</code></pre>
+<p>For a focused iteration:</p>
+<pre><code class="language-sh">uv run pytest -q tests/test_limiter.py tests/test_tasks.py tests/test_stream_lifecycle.py
+uv build
+</code></pre>
+<p>These commands are examples of the development workflow. They do not authorize running the live experiment scripts.</p></section>
+<section id="map"><h2>The parts</h2><p>Choose a part to read its role and code reference.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="parts"><defs><marker id="arrow-parts" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Create controlled configuration"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Create controlled</text><text x="100" y="61" text-anchor="middle">configuration</text></g><g data-node="n1" aria-label="Exercise both accounting backends"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Exercise both</text><text x="300" y="61" text-anchor="middle">accounting backends</text></g><g data-node="n2" aria-label="Replace remote providers"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Replace remote</text><text x="500" y="61" text-anchor="middle">providers</text></g><g data-node="n3" aria-label="Test lifecycle boundaries"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Test lifecycle</text><text x="500" y="191" text-anchor="middle">boundaries</text></g><g data-node="n4" aria-label="Check the package contract"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Check the package</text><text x="300" y="191" text-anchor="middle">contract</text></g><g data-node="n5" aria-label="Interpret live measurements separately"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Interpret live</text><text x="100" y="191" text-anchor="middle">measurements separately</text></g><path class="arrow" style="marker-end:url(#arrow-parts)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M210,185 L190,185"/></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Create controlled configuration</strong><p><code>make_registry()</code> supplies small configurations and invented credentials for tests. Code: <a href="../../tests/conftest.py#L11">tests/conftest.py:11</a></p></template><template data-info="n1"><strong>Exercise both accounting backends</strong><p>The <code>backend</code> fixture parameterizes in-process storage and fakeredis. The Lua extra lets fake Redis execute the real scripts. Code: <a href="../../tests/conftest.py#L37">tests/conftest.py:37</a></p></template><template data-info="n2"><strong>Replace remote providers</strong><p><code>FakeAdapter</code> returns controlled usage or failures; native/adapter tests use mock HTTP transports. Code: <a href="../../tests/test_router.py#L24">tests/test_router.py:24</a></p></template><template data-info="n3"><strong>Test lifecycle boundaries</strong><p>Stream tests verify held slots, cancellation, renewals, and shutdown. Task tests verify live-change debt and repeated settlement. Code: <a href="../../tests/test_stream_lifecycle.py#L14">tests/test_stream_lifecycle.py:14</a></p></template><template data-info="n4"><strong>Check the package contract</strong><p>CI builds distributions, imports the core without optional SDK/UI packages, and checks all extras in fresh environments. Code: <a href="../../.github/workflows/ci.yml#L1">.github/workflows/ci.yml:1</a></p></template><template data-info="n5"><strong>Interpret live measurements separately</strong><p>Experiment scripts record samples and summaries for their configured routes. Their observed latencies are not general guarantees. Code: <a href="../../experiments/latency_experiment.py#L102">experiments/latency_experiment.py:102</a></p></template></div></section>
+<section id="flow"><h2>Follow the example</h2><p>This is an invented local simulation. Next and Play show each step; they do not call providers or Redis.</p><div class="card" data-stepper><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="steps"><defs><marker id="arrow-steps" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Create controlled configuration"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Create controlled</text><text x="100" y="61" text-anchor="middle">configuration</text></g><g data-node="n1" aria-label="Exercise both accounting backends"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Exercise both</text><text x="300" y="61" text-anchor="middle">accounting backends</text></g><g data-node="n2" aria-label="Replace remote providers"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Replace remote</text><text x="500" y="61" text-anchor="middle">providers</text></g><g data-node="n3" aria-label="Test lifecycle boundaries"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Test lifecycle</text><text x="500" y="191" text-anchor="middle">boundaries</text></g><g data-node="n4" aria-label="Check the package contract"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Check the package</text><text x="300" y="191" text-anchor="middle">contract</text></g><g data-node="n5" aria-label="Interpret live measurements separately"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Interpret live</text><text x="100" y="191" text-anchor="middle">measurements separately</text></g><path class="arrow" style="marker-end:url(#arrow-steps)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M210,185 L190,185"/></svg></figure><div class="step" data-title="Create controlled configuration" data-hot="n0"><p><code>make_registry()</code> supplies small configurations and invented credentials for tests. Code: <a href="../../tests/conftest.py#L11">tests/conftest.py:11</a></p><p><strong>Invented example state:</strong> <code>Config: invented m model</code></p></div><div class="step" data-title="Exercise both accounting backends" data-hot="n1"><p>The <code>backend</code> fixture parameterizes in-process storage and fakeredis. The Lua extra lets fake Redis execute the real scripts. Code: <a href="../../tests/conftest.py#L37">tests/conftest.py:37</a></p><p><strong>Invented example state:</strong> <code>Backend: local then fake Redis</code></p></div><div class="step" data-title="Replace remote providers" data-hot="n2"><p><code>FakeAdapter</code> returns controlled usage or failures; native/adapter tests use mock HTTP transports. Code: <a href="../../tests/test_router.py#L24">tests/test_router.py:24</a></p><p><strong>Invented example state:</strong> <code>Provider: controlled response</code></p></div><div class="step" data-title="Test lifecycle boundaries" data-hot="n3"><p>Stream tests verify held slots, cancellation, renewals, and shutdown. Task tests verify live-change debt and repeated settlement. Code: <a href="../../tests/test_stream_lifecycle.py#L14">tests/test_stream_lifecycle.py:14</a></p><p><strong>Invented example state:</strong> <code>Assert: slot held until close</code></p></div><div class="step" data-title="Check the package contract" data-hot="n4"><p>CI builds distributions, imports the core without optional SDK/UI packages, and checks all extras in fresh environments. Code: <a href="../../.github/workflows/ci.yml#L1">.github/workflows/ci.yml:1</a></p><p><strong>Invented example state:</strong> <code>Package: core import + extras</code></p></div><div class="step" data-title="Interpret live measurements separately" data-hot="n5"><p>Experiment scripts record samples and summaries for their configured routes. Their observed latencies are not general guarantees. Code: <a href="../../experiments/latency_experiment.py#L102">experiments/latency_experiment.py:102</a></p><p><strong>Invented example state:</strong> <code>Live samples: separate evidence</code></p></div></div></section>
+<section id="details"><h2>How the parts work</h2><h3 id="test-map">Test map</h3>
+<p><code>test_config.py</code> covers settings, registry readiness, credential failures, and override rules.
+<code>test_estimate.py</code> checks file/token heuristics and reservation modes.
+<code>test_limiter.py</code> covers admission, waiting reasons, rate refill, concurrency, and settlement.
+<code>test_project_quotas.py</code> checks reserve ownership, shared/lent pools, caps, and source refunds.
+<code>test_tasks.py</code> covers task policies, shared attempt budgets, context isolation, config changes, and lost-ack settlement.
+<code>test_router.py</code> checks failover, fallback, capabilities, retries, usage, and errors.
+<code>test_adapters.py</code> checks provider payloads and error translation without actual provider calls.
+<code>test_native.py</code> checks real SDK calls with controlled upstream transports.
+<code>test_stream_lifecycle.py</code> checks native/unified cleanup and lease behavior.
+<code>test_central.py</code> checks publish, conflicts, rollback, reload, and namespace handling.
+<code>test_ui.py</code> checks validation, saving, publishing, runtime, and guide availability.
+<code>test_load.py</code> checks rate behavior under generated concurrent calls using fake providers; it is not a production traffic test.</p>
+<h3 id="add-or-change-a-provider-route">Add or change a provider route</h3>
+<p>For a provider speaking an existing wire API, first inspect <code>Provider</code>, <code>DEFAULT_API</code>, credential resolution, and endpoint construction.
+Add the account/deployment configuration and ensure the matching SDK remains optional.
+A new wire API additionally needs a <code>WireApi</code> value, adapter mapping, payload/result/error conversion, and suitable native endpoint handling if supported.
+Match estimator assumptions and capability exclusions to what that route can actually carry.
+Extend controlled configuration, adapter, router, and native tests as appropriate. A live smoke result cannot replace accounting tests.
+Update templates and the UI provider-field metadata when exposing the route in those entry points.</p>
+<h3 id="examples-and-saved-experiments">Examples and saved experiments</h3>
+<p><code>examples/live_limits.py</code> calls real native/unified providers and clears selected test-namespace keys. Its model IDs are historical examples.
+<code>experiments/run_experiment.py</code> clears its configured namespace and records per-call routes, failures, tokens, and latency.
+<code>latency_experiment.py</code> interleaves direct, unified, and native requests in Part A. Part B uses a fake provider with real Redis to isolate local overhead.
+Inspect and isolate their configuration before any future run. This documentation task does not execute them.
+The ledger points to saved historical results. It does not establish today's provider availability or pricing.</p>
+<h3 id="packaging-and-releases">Packaging and releases</h3>
+<p>The package entry point is <code>tokenjuggler:main</code>; <code>__init__.py</code> exposes public aliases, types, and routing exceptions.
+<code>pyproject.toml</code> defines core dependencies and optional provider/UI extras. The build backend is uv_build.
+CI runs Python 3.12 and 3.13. Its package job checks the core stays importable without OpenAI/FastAPI and that all extras install.
+The release workflow checks a <code>v*</code> tag against the package version, tests/builds, publishes to TestPyPI, verifies installation, then publishes to PyPI.
+Remote trusted-publisher permissions and environment-review configuration are not shown by the workflow file itself.</p></section>
+
+<section id="failures"><h2>When it fails</h2><div class="card" data-toggle><div data-state="Normal result"><p>Offline tests report controlled contract behavior. CI additionally checks distribution boundaries.
+Live experiment JSON contains observed samples for a specific run; it does not prove all deployments or clouds behave the same way.</p></div><div data-state="Failure and edge cases"><p>fakeredis is not a managed Redis failover/cluster test. A fake provider cannot prove real remote account access.
+Do not add SDK imports to core-only entry points. Do not use a live experiment that clears keys against shared production accounting.
+Packaging success does not establish that trusted publishing is configured remotely.</p></div></div></section>
+<section id="code"><h2>Where to read the code</h2><p>Source learning doc: <a href="../11-tests-experiments-and-development.agentk.md">11-tests-experiments-and-development.agentk.md</a>.</p><ol>
+<li><strong>Create controlled configuration.</strong> <code>make_registry()</code> supplies small configurations and invented credentials for tests. Code: <a href="../../tests/conftest.py#L11">tests/conftest.py:11</a>.</li>
+<li><strong>Exercise both accounting backends.</strong> The <code>backend</code> fixture parameterizes in-process storage and fakeredis. The Lua extra lets fake Redis execute the real scripts. Code: <a href="../../tests/conftest.py#L37">tests/conftest.py:37</a>.</li>
+<li><strong>Replace remote providers.</strong> <code>FakeAdapter</code> returns controlled usage or failures; native/adapter tests use mock HTTP transports. Code: <a href="../../tests/test_router.py#L24">tests/test_router.py:24</a>.</li>
+<li><strong>Test lifecycle boundaries.</strong> Stream tests verify held slots, cancellation, renewals, and shutdown. Task tests verify live-change debt and repeated settlement. Code: <a href="../../tests/test_stream_lifecycle.py#L14">tests/test_stream_lifecycle.py:14</a>.</li>
+<li><strong>Check the package contract.</strong> CI builds distributions, imports the core without optional SDK/UI packages, and checks all extras in fresh environments. Code: <a href="../../.github/workflows/ci.yml#L1">.github/workflows/ci.yml:1</a>.</li>
+<li><strong>Interpret live measurements separately.</strong> Experiment scripts record samples and summaries for their configured routes. Their observed latencies are not general guarantees. Code: <a href="../../experiments/latency_experiment.py#L102">experiments/latency_experiment.py:102</a>.</li>
+</ol></section>
+<section id="quiz"><h2>Quiz</h2><p>Six questions: two easy, two medium, two hard. Choose an answer to reveal the explanation.</p><div id="quiz-list"></div><div id="score" aria-live="polite"><span>0 of 6 answered</span></div></section>
+</main><script type="application/json" id="quiz-data">[{"level": "easy", "q": "Why use a fake provider in offline tests?", "options": ["To prove every real account can access every remote model", "To control results and failures without remote model calls", "To measure today's exact provider network round-trip time", "To publish the package automatically after each assertion"], "answer": 1, "why": "FakeAdapter supplies deterministic usage and errors without provider access. tests/test_router.py:24"}, {"level": "easy", "q": "Why test both backends with the same fixture?", "options": ["To give every test a separate production provider credential", "To skip Lua execution whenever Python assertions succeed", "To replace all concurrency tests with browser screenshots", "To compare accounting behavior across local and Redis implementations"], "answer": 3, "why": "The parameterized fixture exercises both implementations. tests/conftest.py:37"}, {"level": "medium", "q": "What should a new native stream change preserve?", "options": ["Slots remain held until stream completion or cleanup", "Slots release immediately when response headers arrive", "Tokens become exact even without parsing stream usage", "Every stream starts a new global quota namespace"], "answer": 0, "why": "Lifecycle tests enforce ownership across consumption and close. tests/test_stream_lifecycle.py:14"}, {"level": "medium", "q": "Why check a core-only package installation?", "options": ["To force every user to install all supported SDKs", "To skip all entry-point and import compatibility checks", "To keep provider SDKs and the UI optional", "To let releases omit their configuration model dependency"], "answer": 2, "why": "The package smoke job verifies optional dependency boundaries. .github/workflows/ci.yml:1"}, {"level": "hard", "q": "Why can historical experiments not promise future latency?", "options": ["They automatically rerun for every future provider response", "They measure particular routes and conditions at one time", "They replace network latency with a permanent constant", "They cover every remote cloud configuration by construction"], "answer": 1, "why": "Samples are run-specific observations, not universal service guarantees. experiments/latency_experiment.py:102"}, {"level": "hard", "q": "Why inspect an experiment before running it against Redis?", "options": ["Its setup only reads Markdown and never mutates state", "Its setup silently disables every provider network request", "Its setup creates a safe production backup automatically", "Its setup can clear accounting keys in the selected namespace"], "answer": 3, "why": "The run script explicitly deletes matching keys before calls. experiments/run_experiment.py:35"}]</script>
+<script>
+(function () {
+  // Before / after toggles.
+  document.querySelectorAll("[data-toggle]").forEach(function (box) {
+    var states = Array.prototype.slice.call(box.querySelectorAll(":scope > [data-state]"));
+    if (!states.length) return;
+    var bar = document.createElement("div"); bar.className = "controls";
+    var buttons = states.map(function (state, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = state.getAttribute("data-state");
+      b.addEventListener("click", function () { show(i); }); bar.appendChild(b); return b;
+    });
+    box.insertBefore(bar, box.firstChild);
+    function show(i) {
+      states.forEach(function (s, j) { s.hidden = j !== i; buttons[j].setAttribute("aria-pressed", String(j === i)); });
+    }
+    show(0);
+  });
+
+  // Clickable diagrams: a [data-node] in the SVG shows <template data-info>
+  // with the same id in the card's .panel.
+  document.querySelectorAll("[data-explore]").forEach(function (box) {
+    var panel = box.querySelector(".panel"); if (!panel) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    function pick(node) {
+      nodes.forEach(function (n) { n.classList.toggle("on", n === node); });
+      var info = box.querySelector('template[data-info="' + node.getAttribute("data-node") + '"]');
+      panel.textContent = "";
+      if (info) panel.appendChild(info.content.cloneNode(true));
+    }
+    nodes.forEach(function (node) {
+      node.setAttribute("tabindex", "0"); node.setAttribute("role", "button");
+      node.addEventListener("click", function () { pick(node); });
+      node.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(node); } });
+    });
+  });
+
+  // Step-through. A step's data-hot lights those [data-node] parts of the
+  // card's diagram. Play walks through the steps by itself.
+  document.querySelectorAll("[data-stepper]").forEach(function (box) {
+    var steps = Array.prototype.slice.call(box.querySelectorAll(":scope > .step"));
+    if (!steps.length) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    var bar = document.createElement("div"); bar.className = "controls";
+    function button(text) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; bar.appendChild(b); return b; }
+    var prev = button("← Back"), next = button("Next →"), play = button("▶ Play");
+    var label = document.createElement("span"); label.className = "progress"; label.setAttribute("aria-live", "polite");
+    bar.appendChild(label);
+    box.insertBefore(bar, box.firstChild);
+    var at = 0, timer = null;
+    function show() {
+      steps.forEach(function (s, j) { s.classList.toggle("on", j === at); });
+      var hot = " " + (steps[at].getAttribute("data-hot") || "") + " ";
+      nodes.forEach(function (n) { n.classList.toggle("on", hot.indexOf(" " + n.getAttribute("data-node") + " ") >= 0); });
+      prev.disabled = at === 0; next.disabled = at === steps.length - 1;
+      label.textContent = "Step " + (at + 1) + " of " + steps.length + ": " + (steps[at].getAttribute("data-title") || "");
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; play.textContent = "▶ Play"; } }
+    prev.addEventListener("click", function () { stop(); if (at > 0) { at--; show(); } });
+    next.addEventListener("click", function () { stop(); if (at < steps.length - 1) { at++; show(); } });
+    play.addEventListener("click", function () {
+      if (timer) { stop(); return; }
+      if (at === steps.length - 1) at = 0;
+      play.textContent = "❚❚ Pause"; show();
+      timer = setInterval(function () { if (at < steps.length - 1) { at++; show(); } else { stop(); } }, 1800);
+    });
+    show();
+  });
+
+  // Quiz.
+  var data = [];
+  try { data = JSON.parse(document.getElementById("quiz-data").textContent); } catch (e) { data = []; }
+  var list = document.getElementById("quiz-list"), score = document.querySelector("#score span");
+  var answered = 0, right = 0, letters = "ABCD";
+  function update() { score.textContent = answered + " of " + data.length + " answered, " + right + " right"; }
+  data.forEach(function (item, n) {
+    var box = document.createElement("div"); box.className = "q";
+    var level = document.createElement("div"); level.className = "level " + item.level;
+    level.textContent = (n + 1) + " · " + item.level;
+    var ask = document.createElement("div"); ask.className = "ask"; ask.textContent = item.q;
+    var why = document.createElement("div"); why.className = "why";
+    box.appendChild(level); box.appendChild(ask);
+    var buttons = item.options.map(function (text, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "opt";
+      b.textContent = letters[i] + ". " + text;
+      b.addEventListener("click", function () {
+        if (box.classList.contains("done")) return;
+        box.classList.add("done"); answered++;
+        if (i === item.answer) right++;
+        b.classList.add(i === item.answer ? "right" : "wrong");
+        buttons[item.answer].classList.add("right");
+        why.textContent = (i === item.answer ? "Right. " : "Not quite: the answer is " + letters[item.answer] + ". ") + item.why;
+        update();
+      });
+      box.appendChild(b); return b;
+    });
+    box.appendChild(why); list.appendChild(box);
+  });
+  update();
+})();
+</script>
+</body></html>

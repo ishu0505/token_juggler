@@ -28,7 +28,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from tokenjuggler.estimate import estimate_body_input_tokens
-from tokenjuggler.limiter import Cost
+from tokenjuggler.limiter import ConfigChanged, Cost
 from tokenjuggler.registry import Deployment, Model
 from tokenjuggler.settings import Provider, WireApi
 from tokenjuggler.tracking import CallRecord, cost_usd
@@ -86,75 +86,132 @@ class RoutingCore:
         kind = self.classify(request.method, path)
         if kind is None:
             return await self._passthrough(lib, request, send)
+        if self.tj._central:
+            await self.tj.reload_config()
+        task_id, job_id = self.tj.call_identity()
+        self.tj.limiter.task_policy(task_id)
         api, url_model = kind
         body = json.loads(await request.aread() or b"{}")
         model = self.resolve_model(url_model or body.get("model"))
-        candidates = [d for d in model.deployments if d.api is api]
-        if not candidates:
-            raise RuntimeError(f"no deployment of {model.name} speaks {api.value}")
-        streaming = bool(body.get("stream")) or (url_model is not None and "stream" in path)
+        call = await self.tj.runtime.start(model.name, task_id, job_id)
+        try:
+            return await self._route_generation(lib, request, send, api, url_model, body, call,
+                                                task_id, job_id)
+        finally:
+            # An open stream owns the runtime observation until its finalizer.
+            if not getattr(call, "streaming", False):
+                await asyncio.shield(call.close())
 
-        cfg = self.tj.config
-        input_tokens = {
-            fam: estimate_body_input_tokens(body, fam, cfg.estimation)
-            for fam in {d.family for d in candidates}
-        }
-        deadline = time.monotonic() + cfg.defaults.max_wait_seconds
+    async def _route_generation(self, lib, request, send, api, url_model, body, call,
+                                task_id, job_id):
+        path = urlsplit(str(request.url)).path
+        streaming = bool(body.get("stream")) or (url_model is not None and "stream" in path)
+        deadline = time.monotonic() + self.tj.config.defaults.max_wait_seconds
         tried: set[str] = set()
         last: Any = None
-        limiter = self.tj.limiter
         while True:
+            # Capture the whole configuration-dependent set for this attempt.
+            cfg = self.tj.config
+            model = self.resolve_model(url_model or body.get("model"))
+            candidates = [d for d in model.deployments if d.api is api]
+            if not candidates:
+                raise RuntimeError(f"no deployment of {model.name} speaks {api.value}")
+            snapshot = (self.tj.limiter, self.tj.tracker, self.tj.router)
+            limiter = snapshot[0]
             pool = [d for d in candidates if d.id not in tried]
             if not pool:
                 break
-            costs = [
-                Cost(input_tokens[d.family], _output_cap(api, body, d)) for d in pool
-            ]
-            hold, result = await limiter.acquire(
-                pool, costs, strategy=model.routing.strategy, rr_scope=model.name
-            )
+            input_tokens = {fam: estimate_body_input_tokens(body, fam, cfg.estimation)
+                            for fam in {d.family for d in pool}}
+            costs = [Cost(input_tokens[d.family], _output_cap(api, body, d)) for d in pool]
+            try:
+                hold, result = await limiter.acquire(
+                    pool, costs, strategy=model.routing.strategy, rr_scope=model.name,
+                    task_id=task_id, job_id=job_id,
+                )
+            except ConfigChanged:
+                await self.tj.reload_config()
+                await call.update("waiting")
+                continue
             if hold is None:
                 remaining = deadline - time.monotonic()
-                if result.wait_ms is None or result.wait_ms / 1000 > remaining:
+                if result.wait_ms is None or remaining <= 0:
                     break
-                await asyncio.sleep(result.wait_ms / 1000 + random.uniform(0, 0.05))
+                await asyncio.sleep(min(result.wait_ms / 1000, remaining, 0.25) + random.uniform(0, 0.05))
                 continue
             dep = hold.deployment
             tried.add(dep.id)
-            outbound = await self._rewrite(lib, request, api, body, dep, url_model, path)
             started = time.perf_counter()
+            sent, handed_off = False, False
+            response = None
             try:
-                response = await send(outbound)
-            except Exception as error:  # noqa: BLE001 - any network failure means: next route
-                await self._settle_failure(hold, dep, "transient", str(error), started)
-                last = error
-                continue
-            status = response.status_code
-            if status == 200 and streaming:
-                # Streamed usage arrives in the last event; Mark 1 settles at
-                # the reservation instead of parsing the stream.
-                await self._settle_success(hold, dep, Usage(hold.cost.input_tokens,
-                                                             hold.cost.output_tokens), started)
-                return response
-            content = await response.aread()
-            if status == 200:
-                usage = _usage(api, json.loads(content or b"{}"))
-                await self._settle_success(hold, dep, usage, started)
-                return _replay(lib, response, content, request)
-            outcome = _outcome(status)
-            await self._settle_failure(hold, dep, outcome, f"HTTP {status}", started)
-            if outcome == "bad_request":
-                return _replay(lib, response, content, request)  # the SDK raises it
-            if outcome == "rate_limited":
-                await limiter.cooldown(dep, _retry_after(response) or cfg.defaults.cooldown_seconds)
-            elif outcome == "deployment_error":
-                await limiter.cooldown(dep, cfg.defaults.error_cooldown_seconds)
-            last = _replay(lib, response, content, request)
+                outbound = await self._rewrite(lib, request, api, body, dep, url_model, path)
+                await call.update("active", dep.id, config_version=limiter.config_version)
+                try:
+                    sent = True
+                    response = await send(outbound)
+                except Exception as error:  # noqa: BLE001 - SDK request was sent; try the next route.
+                    await self._settle_failure(hold, dep, "transient", str(error), started, snapshot)
+                    await call.update("waiting")
+                    last = error
+                    continue
+                status = response.status_code
+                if status == 200 and streaming:
+                    async def finish(outcome="ok", hold=hold, dep=dep, started=started, snapshot=snapshot):
+                        try:
+                            # Streaming is still charged at the reservation; lifetime is exact.
+                            await self._settle_success(
+                                hold, dep, Usage(hold.cost.input_tokens, hold.cost.output_tokens),
+                                started, snapshot, outcome=outcome, estimated=True,
+                            )
+                        finally:
+                            await call.close()
+
+                    response.stream = managed_stream(lib, response.stream, finish, self.tj._streams)
+                    async def lease_lost(stream=response.stream):
+                        try:
+                            await stream.aclose(outcome="lease_lost")
+                        except Exception as exc:  # noqa: BLE001 - cleanup must not leak a background exception
+                            log.error("stream lease cleanup failed: %s", type(exc).__name__)
+
+                    hold.on_lease_error = lease_lost
+                    hold.owner = None
+                    call.streaming = True
+                    handed_off = True
+                    return response
+                content = await response.aread()
+                await response.aclose()
+                if status == 200:
+                    await self._settle_success(hold, dep, _usage(api, json.loads(content or b"{}")),
+                                               started, snapshot)
+                    return _replay(lib, response, content, request)
+                outcome = _outcome(status)
+                await self._settle_failure(hold, dep, outcome, f"HTTP {status}", started, snapshot)
+                await call.update("waiting")
+                if outcome == "bad_request":
+                    return _replay(lib, response, content, request)
+                if outcome == "rate_limited":
+                    await limiter.cooldown(dep, _retry_after(response) or cfg.defaults.cooldown_seconds)
+                elif outcome == "deployment_error":
+                    await limiter.cooldown(dep, cfg.defaults.error_cooldown_seconds)
+                last = _replay(lib, response, content, request)
+            finally:
+                if not handed_off:
+                    if response is not None:
+                        await asyncio.shield(response.aclose())
+                    if not hold.settled:
+                        if sent:
+                            await asyncio.shield(self._settle_success(
+                                hold, dep, Usage(hold.cost.input_tokens, hold.cost.output_tokens),
+                                started, snapshot, outcome="interrupted", estimated=True,
+                            ))
+                        else:
+                            await asyncio.shield(limiter.settle(hold, actual=None, sent=False))
 
         if isinstance(last, Exception):
             raise last
         if last is not None:
-            return last  # every route failed: the SDK raises the last error
+            return last
         return lib.Response(
             429, json={"error": {"message": f"tokenjuggler: every route for {model.name} is at quota"}},
             request=request,
@@ -239,29 +296,74 @@ class RoutingCore:
 
     # -- settling -------------------------------------------------------------------
 
-    async def _settle_success(self, hold, dep, usage: Usage, started: float) -> None:
+    async def _settle_success(self, hold, dep, usage: Usage, started: float, snapshot,
+                              *, outcome="ok", estimated=False) -> None:
+        limiter, tracker, router = snapshot
         cost = cost_usd(dep.price, usage)
         record = CallRecord(
             project=self.tj.project, model=dep.model, deployment=dep.id,
-            provider=dep.provider.value, outcome="ok", usage=usage, cost_usd=cost,
+            provider=dep.provider.value, outcome=outcome, usage=usage, cost_usd=cost,
+            task_id=hold.task_id, job_id=hold.job_id, usage_estimated=estimated,
             latency_ms=(time.perf_counter() - started) * 1000,
         )
-        await self.tj.limiter.settle(
+        await limiter.settle(
             hold, actual=Cost(usage.input_tokens, usage.output_tokens),
-            usage=self.tj.tracker.usage_write(record),
+            usage=tracker.usage_write(record),
         )
-        await self.tj.router._emit(record)
+        await router._emit(record)
 
-    async def _settle_failure(self, hold, dep, outcome: str, error: str, started: float) -> None:
+    async def _settle_failure(self, hold, dep, outcome: str, error: str, started: float, snapshot) -> None:
+        limiter, tracker, router = snapshot
         record = CallRecord(
             project=self.tj.project, model=dep.model, deployment=dep.id,
             provider=dep.provider.value, outcome=outcome, error=error,
+            task_id=hold.task_id, job_id=hold.job_id,
             latency_ms=(time.perf_counter() - started) * 1000,
         )
-        await self.tj.limiter.settle(hold, actual=None, sent=True,
-                                     usage=self.tj.tracker.usage_write(record))
-        await self.tj.router._emit(record)
+        await limiter.settle(hold, actual=None, sent=True,
+                                     usage=tracker.usage_write(record))
+        await router._emit(record)
         log.warning("%s failed (%s: %s); trying the next route", dep.id, outcome, error)
+
+
+def managed_stream(lib, upstream, finish, streams):
+    """Keep quota leases until exhaustion, error, cancellation or explicit close."""
+    class ManagedStream(lib.AsyncByteStream):
+        def __init__(self):
+            self.lock = asyncio.Lock()
+            self.done = False
+
+        async def finalize(self, outcome):
+            async with self.lock:
+                if self.done:
+                    return
+                await finish(outcome)
+                self.done = True
+                streams.discard(self)
+
+        async def __aiter__(self):
+            outcome = "ok"
+            try:
+                async for chunk in upstream:
+                    yield chunk
+            except BaseException:
+                outcome = "stream_error"
+                raise
+            finally:
+                try:
+                    await asyncio.shield(upstream.aclose())
+                finally:
+                    await asyncio.shield(self.finalize(outcome))
+
+        async def aclose(self, outcome="ok"):
+            try:
+                await upstream.aclose()
+            finally:
+                await asyncio.shield(self.finalize(outcome))
+
+    stream = ManagedStream()
+    streams.add(stream)
+    return stream
 
 
 # -- per-API body details ----------------------------------------------------------

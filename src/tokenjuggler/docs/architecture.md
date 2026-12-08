@@ -63,6 +63,26 @@ generate("gpt-5.6-terra", [text, pdf])
  └─ 5. settle (1 Redis round trip): refund unused reservation, record usage + cost
 ```
 
+## Task admission and runtime observations
+
+In addition to deployment/account and deployment-fraction project buckets, an
+absolute project budget and task budget may apply across all models and routes.
+Task reservations choose capacity independently for each configured kind. Every
+rate bucket and concurrency scope is checked before any capacity is committed.
+Concurrency leases renew while a call/stream is held and release on settlement.
+Native stream settlement happens on exhaustion, close, error or cancellation;
+stream usage is still conservatively charged at the reserved amount.
+
+Central admission verifies the published version in the same atomic Redis script.
+A stale caller reloads and re-plans. Rate metadata lets existing debt and older
+holds be reconciled when limits change. A settlement marker prevents repeated
+cleanup from refunding or recording the same hold twice (retained for one hour).
+
+Runtime calls/workers are expiring observations in Redis, updated separately from
+quota enforcement, with IDs and state rather than payloads. This adds lifecycle
+writes and heartbeats to the two quota round trips. Central calls also perform a
+version check. The UI reads these observations and project/task rollups.
+
 ## Quota buckets
 
 Every limit (`rpm`, `input_tpm`, `output_tpm`, ...) is a token bucket that refills
@@ -91,8 +111,8 @@ your app + tokenjuggler.yaml              admin ── tokenjuggler config push 
 ```
 
 In the central setup every service loads the config from Redis at startup and checks
-for a new version every 30 s, so a change the admin publishes reaches every service
-without a redeploy.
+for a new version every 30 s while idle and before admission. Published changes
+reach services without a redeploy.
 
 ## What lives where
 

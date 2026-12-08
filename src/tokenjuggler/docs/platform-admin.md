@@ -17,14 +17,17 @@ to share them fairly: one Redis, one central config, per-project quotas.
 
 ## 1. Run Redis
 
-Any Redis 6.2+ or Valkey works: managed (ElastiCache, Memorystore, Upstash, ...)
-or self-hosted. Requirements:
+Use a Redis 6.2+ or compatible Valkey endpoint that supports the package's Lua
+scripts and commands, managed or self-hosted. Check the selected service's
+restrictions; see [cloud deployment](management-and-deployment.md#aws-azure-and-gcp-compatibility).
+Requirements:
 
-* **Close to the services** - every LLM call makes two round trips; same region
+* **Close to the services** - each LLM call makes two quota round trips plus runtime/config operations; same region
   keeps that at ~1 ms.
 * **Reachable from every service**, with auth and TLS (`rediss://user:pass@host:6379/0`).
-* **Standalone or a single primary.** Redis Cluster works only because all keys of a
-  namespace share one hash slot; there's no sharding across nodes yet.
+* **Standalone or a single primary.** Namespace keys share one hash slot, but the
+  default client is not cluster-aware. Sharded Redis needs cluster-aware client
+  integration and validation; hash tags alone do not handle cluster redirects.
 * **Small.** Data is counters with TTLs plus the config; losing it resets counters
   (brief risk of overshooting a quota) and loses usage history - keep a sink via
   `on_call` if you need long-term records. Persistence is nice to have, not required.
@@ -116,9 +119,9 @@ uv run tokenjuggler config history                 # last 20 versions: who, when
 uv run tokenjuggler config rollback 6              # re-publish v6 as the newest version
 ```
 
-Services switch to a new version within their refresh interval (30 s by default).
-A service that finds an invalid version in Redis keeps running on its last good one
-and logs an error.
+Services poll while idle (30 s by default) and check before admitting new or
+waiting calls. A malformed version written directly to Redis is logged; the last
+valid config stays loaded, but admissions fail until a valid version is published.
 
 ## 4. Onboard a project
 
@@ -160,3 +163,16 @@ metrics or warehouse.
   services must be moved to it explicitly.
 * The simple single-project setup (`TokenJuggler.from_config(...)`) remains fully
   supported; you can migrate projects one at a time.
+
+## Task allocations and the live dashboard
+
+Projects can now have absolute `limits` and nested `tasks` with independent limits,
+optional absolute reserves, lending and pause. These budgets aggregate all routes
+and replicas, in addition to the existing per-deployment project fractions.
+Edit them in the Projects/Tasks tabs and inspect active calls, waiting calls,
+worker versions and usage in Runtime. The UI refreshes every five seconds.
+
+See [management and task budgets](management-and-deployment.md) for examples,
+validation rules, borrowing caveats and what happens when limits are reduced.
+Running calls finish; new admissions obey the current version. Stream usage is
+charged at its reservation, with estimated attempts identified in rollups.

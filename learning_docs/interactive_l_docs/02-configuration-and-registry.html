@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- agent-kit: interactive from=02-configuration-and-registry.agentk.md source_commit=f614752425d9f096f848c3971f3f512c004b9cf7 built=2026-11-10 -->
+<title>Turn configuration into usable routes · tokenjuggler</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style>
+</head><body><main>
+<nav class="top" aria-label="Pages"><a href="index.html">All interactive docs</a> <a href="01-setup-and-first-call.html">Previous</a> <a href="03-routing-and-request-flow.html">Next</a> <a href="../02-configuration-and-registry.agentk.md">Text version</a></nav>
+<header><h1>Turn configuration into usable routes</h1><p class="meta">tokenjuggler · source f614752425d9 · built 2026-11-10</p><p>Configuration describes accounts, logical models, deployments, limits, and projects.
+The settings models validate that description. The registry resolves it into usable routes.
+A deployment is one provider route to one logical model. Validation and readiness are separate checks.</p></header>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#example">Concrete example</a></li><li><a href="#map">The parts</a></li><li><a href="#flow">Follow the example</a></li><li><a href="#details">How the parts work</a></li><li><a href="#data">The data and its owners</a></li><li><a href="#failures">When it fails</a></li><li><a href="#code">Code references</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+<section id="example"><h2>A concrete example</h2><p>This invented fragment extends the complete <code>demo.yaml</code> in chapter 01:</p>
+<pre><code class="language-yaml">defaults:
+  headroom: 0.95
+  limits: {rpm: 100, input_tpm: 20000}
+models:
+  demo:
+    family: gpt
+    max_output_tokens: 64
+    deployments:
+      - account: primary
+        model_id: replace-with-accessible-model-id
+        limits: {rpm: 20}
+</code></pre>
+<p>The route keeps the default <code>input_tpm</code> while overriding <code>rpm</code>. Its deployment ID is <code>demo@primary</code>.</p></section>
+<section id="map"><h2>The parts</h2><p>Choose a part to read its role and code reference.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="parts"><defs><marker id="arrow-parts" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Parse YAML"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Parse YAML</text></g><g data-node="n1" aria-label="Check references and budgets"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Check references and</text><text x="300" y="61" text-anchor="middle">budgets</text></g><g data-node="n2" aria-label="Resolve each deployment"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Resolve each deployment</text></g><g data-node="n3" aria-label="Resolve credentials and endpoints"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Resolve credentials and</text><text x="500" y="191" text-anchor="middle">endpoints</text></g><g data-node="n4" aria-label="Filter a request"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Filter a request</text></g><path class="arrow" style="marker-end:url(#arrow-parts)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M410,185 L390,185"/></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Parse YAML</strong><p><code>parse_config()</code> uses safe YAML parsing and validates the result as <code>Config</code>. Code: <a href="../../src/tokenjuggler/settings.py#L369">src/tokenjuggler/settings.py:369</a></p></template><template data-info="n1"><strong>Check references and budgets</strong><p><code>Config</code> checks account, fallback, and deployment references. Project validators check caps and task reserves. Code: <a href="../../src/tokenjuggler/settings.py#L327">src/tokenjuggler/settings.py:327</a></p></template><template data-info="n2"><strong>Resolve each deployment</strong><p><code>Registry._build()</code> combines model settings, deployment overrides, defaults, and provider API choices. Code: <a href="../../src/tokenjuggler/registry.py#L160">src/tokenjuggler/registry.py:160</a></p></template><template data-info="n3"><strong>Resolve credentials and endpoints</strong><p>The registry reads the named environment variables. Missing required values make a deployment unavailable. Code: <a href="../../src/tokenjuggler/registry.py#L232">src/tokenjuggler/registry.py:232</a></p></template><template data-info="n4"><strong>Filter a request</strong><p><code>Request.required_capabilities()</code> derives input requirements. <code>Deployment.supports()</code> compares these with route capabilities. Code: <a href="../../src/tokenjuggler/types.py#L97">src/tokenjuggler/types.py:97</a></p></template></div></section>
+<section id="flow"><h2>Follow the example</h2><p>This is an invented local simulation. Next and Play show each step; they do not call providers or Redis.</p><div class="card" data-stepper><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="steps"><defs><marker id="arrow-steps" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Parse YAML"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Parse YAML</text></g><g data-node="n1" aria-label="Check references and budgets"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Check references and</text><text x="300" y="61" text-anchor="middle">budgets</text></g><g data-node="n2" aria-label="Resolve each deployment"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Resolve each deployment</text></g><g data-node="n3" aria-label="Resolve credentials and endpoints"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Resolve credentials and</text><text x="500" y="191" text-anchor="middle">endpoints</text></g><g data-node="n4" aria-label="Filter a request"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Filter a request</text></g><path class="arrow" style="marker-end:url(#arrow-steps)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M410,185 L390,185"/></svg></figure><div class="step" data-title="Parse YAML" data-hot="n0"><p><code>parse_config()</code> uses safe YAML parsing and validates the result as <code>Config</code>. Code: <a href="../../src/tokenjuggler/settings.py#L369">src/tokenjuggler/settings.py:369</a></p><p><strong>Invented example state:</strong> <code>YAML: rpm=100 default</code></p></div><div class="step" data-title="Check references and budgets" data-hot="n1"><p><code>Config</code> checks account, fallback, and deployment references. Project validators check caps and task reserves. Code: <a href="../../src/tokenjuggler/settings.py#L327">src/tokenjuggler/settings.py:327</a></p><p><strong>Invented example state:</strong> <code>Account: primary exists</code></p></div><div class="step" data-title="Resolve each deployment" data-hot="n2"><p><code>Registry._build()</code> combines model settings, deployment overrides, defaults, and provider API choices. Code: <a href="../../src/tokenjuggler/registry.py#L160">src/tokenjuggler/registry.py:160</a></p><p><strong>Invented example state:</strong> <code>Route: rpm=20 override</code></p></div><div class="step" data-title="Resolve credentials and endpoints" data-hot="n3"><p>The registry reads the named environment variables. Missing required values make a deployment unavailable. Code: <a href="../../src/tokenjuggler/registry.py#L232">src/tokenjuggler/registry.py:232</a></p><p><strong>Invented example state:</strong> <code>Credential: named env var set</code></p></div><div class="step" data-title="Filter a request" data-hot="n4"><p><code>Request.required_capabilities()</code> derives input requirements. <code>Deployment.supports()</code> compares these with route capabilities. Code: <a href="../../src/tokenjuggler/types.py#L97">src/tokenjuggler/types.py:97</a></p><p><strong>Invented example state:</strong> <code>Request: TEXT required</code></p></div></div></section>
+<section id="details"><h2>How the parts work</h2><h3 id="configuration-groups">Configuration groups</h3>
+<p><code>namespace</code> isolates Redis configuration, quota, and usage. <code>redis</code> chooses the local-file client's backend URL.
+<code>accounts</code> defines provider identity and credential variable names. <code>models</code> defines family, capabilities, deployments, prices, and routing.
+<code>defaults</code> controls headroom, reservation mode, rate window, retries, waits, timeouts, and cooldowns.
+<code>estimation</code> controls pre-call token guesses. <code>projects</code> adds deployment fractions and absolute project/task budgets.</p>
+<h3 id="override-order">Override order</h3>
+<p><code>Limits.merged()</code> applies explicitly set deployment fields over default limits. An explicit zero disables that kind.
+Deployment price overrides model price. Deployment reservation/window override defaults.
+Model output cap overrides the default output cap; a call can supply its own output cap.
+Account-wide limits are additional shared checks. They do not replace deployment limits.
+Project deployment overrides sit over project-wide <code>cap</code>, <code>reserve</code>, and <code>lend_idle</code>.</p>
+<h3 id="readiness-is-not-schema-validity">Readiness is not schema validity</h3>
+<p>Unknown YAML fields are rejected. Unknown referenced accounts and fallback names are rejected.
+A disabled deployment, missing SDK, unsupported default provider/family pair, or missing credential is recorded in <code>registry.unavailable</code>.
+The registry can therefore contain a logical model with no usable deployments.
+TEXT is always included in model capabilities. A deployment subtracts <code>exclude_capabilities</code>.
+Setting <code>thinking</code> does not itself add REASONING to <code>Request.required_capabilities()</code> in the current implementation.</p>
+<h3 id="credentials-by-provider">Credentials by provider</h3>
+<p>OpenAI, Bedrock, AI Studio, and Anthropic use <code>api_key_env</code>. Bedrock also needs <code>region</code> for the default endpoint.
+Databricks uses <code>host_env</code> and <code>token_env</code>. Vertex uses <code>project_env</code> or a project ID in service-account JSON, plus optional <code>credentials_json_env</code> and <code>location</code>.
+Vertex defaults its location to <code>global</code>. Omitting explicit service-account credentials lets its SDK use Application Default Credentials.
+An explicit <code>base_url</code> overrides the default URL. Merely naming an environment variable does not prove its secret can access the remote model.</p>
+<h3 id="estimation-settings">Estimation settings</h3>
+<p>Text uses <code>chars_per_token: 3.5</code>. Family-specific PDF/image/audio guesses and video size guesses supplement it.
+<code>safety_multiplier: 1.15</code> rounds estimates upward. <code>bytes_per_token_other: 4</code> handles unknown binary formats.
+<code>output_ratio: 0.4</code> and <code>output_floor: 256</code> affect estimate-mode output reservations.
+These are arithmetic heuristics, not provider tokenizers. Chapter 03 follows their use.</p>
+<p>For every schema field and its default, use the existing <a href="../../src/tokenjuggler/docs/configuration.md">configuration reference</a> alongside <a href="../../src/tokenjuggler/settings.py">the settings models</a>.
+That human-written reference currently omits <code>bytes_per_token_other</code>; its default is 4 as explained above.</p></section>
+<section id="data"><h2>The data and its owners</h2><p>Click a record family to see its fields, writer, reader, and relationships. Related key names and identities connect these records; no SQL foreign keys are enforced.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 130" role="img" aria-label="records"><defs><marker id="arrow-records" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Config"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Config</text></g><g data-node="n1" aria-label="Deployment"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Deployment</text></g><g data-node="n2" aria-label="Unavailable routes"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Unavailable routes</text></g></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Config</strong><p>namespace, accounts, models, defaults, estimation, projects. Written in YAML; read by parse_config(). Sources: <a href="../../src/tokenjuggler/settings.py#L369">src/tokenjuggler/settings.py:369</a>, <a href="../../src/tokenjuggler/settings.py#L327">src/tokenjuggler/settings.py:327</a>, <a href="../../src/tokenjuggler/registry.py#L160">src/tokenjuggler/registry.py:160</a>, <a href="../../src/tokenjuggler/registry.py#L232">src/tokenjuggler/registry.py:232</a>, <a href="../../src/tokenjuggler/types.py#L97">src/tokenjuggler/types.py:97</a>.</p></template><template data-info="n1"><strong>Deployment</strong><p>ID, account, API, limits, capabilities, credentials. Built by Registry._build(); read by router and limiter. Sources: <a href="../../src/tokenjuggler/settings.py#L369">src/tokenjuggler/settings.py:369</a>, <a href="../../src/tokenjuggler/settings.py#L327">src/tokenjuggler/settings.py:327</a>, <a href="../../src/tokenjuggler/registry.py#L160">src/tokenjuggler/registry.py:160</a>, <a href="../../src/tokenjuggler/registry.py#L232">src/tokenjuggler/registry.py:232</a>, <a href="../../src/tokenjuggler/types.py#L97">src/tokenjuggler/types.py:97</a>.</p></template><template data-info="n2"><strong>Unavailable routes</strong><p>Deployment ID → reason. Built by Registry._build(); read by CLI check and UI analysis. Sources: <a href="../../src/tokenjuggler/settings.py#L369">src/tokenjuggler/settings.py:369</a>, <a href="../../src/tokenjuggler/settings.py#L327">src/tokenjuggler/settings.py:327</a>, <a href="../../src/tokenjuggler/registry.py#L160">src/tokenjuggler/registry.py:160</a>, <a href="../../src/tokenjuggler/registry.py#L232">src/tokenjuggler/registry.py:232</a>, <a href="../../src/tokenjuggler/types.py#L97">src/tokenjuggler/types.py:97</a>.</p></template></div></section>
+<section id="failures"><h2>When it fails</h2><div class="card" data-toggle><div data-state="Normal result"><p>The registry exposes <code>models</code>, usable <code>deployments</code>, and <code>unavailable</code> reasons.
+Credentials stay in process memory. The central YAML stores names of credential variables, not their values.</p></div><div data-state="Failure and edge cases"><p>A schema-valid file can still have zero usable routes. A misspelled model name raises a useful <code>KeyError</code> when looked up.
+Changing <code>namespace</code> creates separate accounting; it does not migrate existing state.
+Do not assume a positive cap is a reservation. A cap limits use; a reserve protects capacity.</p></div></div></section>
+<section id="code"><h2>Where to read the code</h2><p>Source learning doc: <a href="../02-configuration-and-registry.agentk.md">02-configuration-and-registry.agentk.md</a>.</p><ol>
+<li><strong>Parse YAML.</strong> <code>parse_config()</code> uses safe YAML parsing and validates the result as <code>Config</code>. Code: <a href="../../src/tokenjuggler/settings.py#L369">src/tokenjuggler/settings.py:369</a>.</li>
+<li><strong>Check references and budgets.</strong> <code>Config</code> checks account, fallback, and deployment references. Project validators check caps and task reserves. Code: <a href="../../src/tokenjuggler/settings.py#L327">src/tokenjuggler/settings.py:327</a>.</li>
+<li><strong>Resolve each deployment.</strong> <code>Registry._build()</code> combines model settings, deployment overrides, defaults, and provider API choices. Code: <a href="../../src/tokenjuggler/registry.py#L160">src/tokenjuggler/registry.py:160</a>.</li>
+<li><strong>Resolve credentials and endpoints.</strong> The registry reads the named environment variables. Missing required values make a deployment unavailable. Code: <a href="../../src/tokenjuggler/registry.py#L232">src/tokenjuggler/registry.py:232</a>.</li>
+<li><strong>Filter a request.</strong> <code>Request.required_capabilities()</code> derives input requirements. <code>Deployment.supports()</code> compares these with route capabilities. Code: <a href="../../src/tokenjuggler/types.py#L97">src/tokenjuggler/types.py:97</a>.</li>
+</ol></section>
+<section id="quiz"><h2>Quiz</h2><p>Six questions: two easy, two medium, two hard. Choose an answer to reveal the explanation.</p><div id="quiz-list"></div><div id="score" aria-live="polite"><span>0 of 6 answered</span></div></section>
+</main><script type="application/json" id="quiz-data">[{"level": "easy", "q": "What is a deployment?", "options": ["One isolated worker for every Python request", "One model route on one configured account", "One stored response for every provider call", "One Redis database for every logical model"], "answer": 1, "why": "A Deployment carries model ID, account, credentials, limits, and protocol. src/tokenjuggler/registry.py:93"}, {"level": "easy", "q": "What does the registry produce?", "options": ["Provider responses plus fully parsed invoices", "SQL migrations plus application table schemas", "Published versions plus external secret values", "Usable routes plus reasons for unavailable routes"], "answer": 3, "why": "The registry resolves configuration; it does not invoke providers. src/tokenjuggler/registry.py:160"}, {"level": "medium", "q": "An override sets rpm only. What happens to default input_tpm?", "options": ["It remains unless explicitly overridden", "It becomes zero on every deployment", "It becomes the same number as rpm", "It moves to the account credential"], "answer": 0, "why": "Limits merge field by field, not as a replacement object. src/tokenjuggler/settings.py:101"}, {"level": "medium", "q": "What happens when a route lacks its required API key?", "options": ["It is called once before validation runs", "It borrows a secret from another project", "It is listed as unavailable with a reason", "It publishes an empty secret into Redis"], "answer": 2, "why": "Readiness failures are recorded separately from schema errors. src/tokenjuggler/registry.py:160"}, {"level": "hard", "q": "Why is changing namespace a quota-relevant action?", "options": ["It changes the provider account password", "All shared state uses namespace-prefixed keys", "It doubles the declared model output cap", "It changes every provider API protocol"], "answer": 1, "why": "Different key prefixes isolate counters rather than preserving old debt. src/tokenjuggler/limiter/__init__.py:106"}, {"level": "hard", "q": "Why can valid YAML still fail to serve a PDF request?", "options": ["Schema validation guarantees every input format", "The namespace must contain the PDF file name", "Every PDF must become a separate logical model", "Its usable routes may lack the needed capability"], "answer": 3, "why": "Schema validity does not guarantee a capable usable route. src/tokenjuggler/types.py:97"}]</script>
+<script>
+(function () {
+  // Before / after toggles.
+  document.querySelectorAll("[data-toggle]").forEach(function (box) {
+    var states = Array.prototype.slice.call(box.querySelectorAll(":scope > [data-state]"));
+    if (!states.length) return;
+    var bar = document.createElement("div"); bar.className = "controls";
+    var buttons = states.map(function (state, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = state.getAttribute("data-state");
+      b.addEventListener("click", function () { show(i); }); bar.appendChild(b); return b;
+    });
+    box.insertBefore(bar, box.firstChild);
+    function show(i) {
+      states.forEach(function (s, j) { s.hidden = j !== i; buttons[j].setAttribute("aria-pressed", String(j === i)); });
+    }
+    show(0);
+  });
+
+  // Clickable diagrams: a [data-node] in the SVG shows <template data-info>
+  // with the same id in the card's .panel.
+  document.querySelectorAll("[data-explore]").forEach(function (box) {
+    var panel = box.querySelector(".panel"); if (!panel) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    function pick(node) {
+      nodes.forEach(function (n) { n.classList.toggle("on", n === node); });
+      var info = box.querySelector('template[data-info="' + node.getAttribute("data-node") + '"]');
+      panel.textContent = "";
+      if (info) panel.appendChild(info.content.cloneNode(true));
+    }
+    nodes.forEach(function (node) {
+      node.setAttribute("tabindex", "0"); node.setAttribute("role", "button");
+      node.addEventListener("click", function () { pick(node); });
+      node.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(node); } });
+    });
+  });
+
+  // Step-through. A step's data-hot lights those [data-node] parts of the
+  // card's diagram. Play walks through the steps by itself.
+  document.querySelectorAll("[data-stepper]").forEach(function (box) {
+    var steps = Array.prototype.slice.call(box.querySelectorAll(":scope > .step"));
+    if (!steps.length) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    var bar = document.createElement("div"); bar.className = "controls";
+    function button(text) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; bar.appendChild(b); return b; }
+    var prev = button("← Back"), next = button("Next →"), play = button("▶ Play");
+    var label = document.createElement("span"); label.className = "progress"; label.setAttribute("aria-live", "polite");
+    bar.appendChild(label);
+    box.insertBefore(bar, box.firstChild);
+    var at = 0, timer = null;
+    function show() {
+      steps.forEach(function (s, j) { s.classList.toggle("on", j === at); });
+      var hot = " " + (steps[at].getAttribute("data-hot") || "") + " ";
+      nodes.forEach(function (n) { n.classList.toggle("on", hot.indexOf(" " + n.getAttribute("data-node") + " ") >= 0); });
+      prev.disabled = at === 0; next.disabled = at === steps.length - 1;
+      label.textContent = "Step " + (at + 1) + " of " + steps.length + ": " + (steps[at].getAttribute("data-title") || "");
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; play.textContent = "▶ Play"; } }
+    prev.addEventListener("click", function () { stop(); if (at > 0) { at--; show(); } });
+    next.addEventListener("click", function () { stop(); if (at < steps.length - 1) { at++; show(); } });
+    play.addEventListener("click", function () {
+      if (timer) { stop(); return; }
+      if (at === steps.length - 1) at = 0;
+      play.textContent = "❚❚ Pause"; show();
+      timer = setInterval(function () { if (at < steps.length - 1) { at++; show(); } else { stop(); } }, 1800);
+    });
+    show();
+  });
+
+  // Quiz.
+  var data = [];
+  try { data = JSON.parse(document.getElementById("quiz-data").textContent); } catch (e) { data = []; }
+  var list = document.getElementById("quiz-list"), score = document.querySelector("#score span");
+  var answered = 0, right = 0, letters = "ABCD";
+  function update() { score.textContent = answered + " of " + data.length + " answered, " + right + " right"; }
+  data.forEach(function (item, n) {
+    var box = document.createElement("div"); box.className = "q";
+    var level = document.createElement("div"); level.className = "level " + item.level;
+    level.textContent = (n + 1) + " · " + item.level;
+    var ask = document.createElement("div"); ask.className = "ask"; ask.textContent = item.q;
+    var why = document.createElement("div"); why.className = "why";
+    box.appendChild(level); box.appendChild(ask);
+    var buttons = item.options.map(function (text, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "opt";
+      b.textContent = letters[i] + ". " + text;
+      b.addEventListener("click", function () {
+        if (box.classList.contains("done")) return;
+        box.classList.add("done"); answered++;
+        if (i === item.answer) right++;
+        b.classList.add(i === item.answer ? "right" : "wrong");
+        buttons[item.answer].classList.add("right");
+        why.textContent = (i === item.answer ? "Right. " : "Not quite: the answer is " + letters[item.answer] + ". ") + item.why;
+        update();
+      });
+      box.appendChild(b); return b;
+    });
+    box.appendChild(why); list.appendChild(box);
+  });
+  update();
+})();
+</script>
+</body></html>

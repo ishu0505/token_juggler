@@ -11,7 +11,8 @@ with shared quota enforcement in Redis, automatic failover and cost tracking.
 
 **Docs:** [which guide is for you](src/tokenjuggler/docs/README.md) - [one project](src/tokenjuggler/docs/single-project.md) -
 [developer on a shared setup](src/tokenjuggler/docs/app-developer.md) - [platform admin](src/tokenjuggler/docs/platform-admin.md) -
-[config reference](src/tokenjuggler/docs/configuration.md)
+[config reference](src/tokenjuggler/docs/configuration.md) -
+[management, task budgets and cloud deployment](src/tokenjuggler/docs/management-and-deployment.md)
 
 ## How it works
 
@@ -99,7 +100,8 @@ await ant.messages.create(model="claude-opus-5.5", max_tokens=1000,
 
 Failover is between deployments that speak the same wire API: GPT across all
 three providers, Claude across both, Gemini generateContent across Vertex and
-Databricks. Streaming passes through, settled at the reserved amount.
+Databricks. Streaming passes through, holds its concurrency slots until exhaustion/close,
+and is settled at the reserved amount (marked as estimated).
 
 ## Sharing quotas across services and projects
 
@@ -123,3 +125,39 @@ Databricks. Streaming passes through, settled at the reserved amount.
   providers that count that way, at the cost of half the throughput.
 
 `headroom` (default 0.95) keeps a margin under every quota either way.
+
+## Live task allocation
+
+The central UI includes **Tasks** for workload policies and **Runtime** for active
+calls, waiting calls, usage and worker configuration versions. The core remains a
+Python package; the optional admin web process manages shared Redis configuration.
+This works for a single project or many projects without a provider gateway.
+
+```yaml
+projects:
+  search-svc:
+    limits: {rpm: 150, tpm: 150000, max_concurrent: 10}
+    tasks:
+      interactive:
+        limits: {rpm: 120, tpm: 100000, max_concurrent: 8}
+      batch:
+        limits: {rpm: 30, tpm: 50000, max_concurrent: 3}
+```
+
+```python
+tj = await juggle.connect(project="search-svc")
+r = await tj.generate("gpt-5.6-terra", "hi", task_id="interactive",
+                      job_id="execution-123", max_output_tokens=64)
+# Native SDKs use the same policy via coroutine-local context:
+with tj.task("batch", job_id="import-123"):
+    await tj.openai("gpt-5.6-terra").responses.create(
+        model="gpt-5.6-terra", input="hi", max_output_tokens=64)
+await tj.usage(by_task=True)
+```
+
+Task budgets aggregate every route/replica; provider attempts count against RPM.
+Optional task `reserve` allocations and `lend_idle` use an absolute project budget.
+`enabled: false` pauses a task; zero limits mean unlimited. Central admission checks
+the current version, including when idle polling is disabled. Reductions retain
+existing usage and let admitted calls finish. Local YAML saving does not hot-reload
+existing clients. See [the management guide](src/tokenjuggler/docs/management-and-deployment.md).

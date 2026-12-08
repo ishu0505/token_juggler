@@ -1,0 +1,170 @@
+{
+  "date": "2026-10-06",
+  "providers": {
+    "gpt": {
+      "credential_variable": "OPENAI_API_KEY",
+      "present": true,
+      "model": "gpt-4.1-nano",
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "paused_blocks_without_api_call": true,
+        "rpm_blocks_without_api_call": true,
+        "stream_holds_concurrency_and_visible_active": true,
+        "live_pause_blocks_new_calls": true,
+        "existing_stream_finishes_after_live_pause": true,
+        "stream_releases_all_concurrency": true,
+        "task_job_usage_tracking": true
+      },
+      "normal": {
+        "text": "OK",
+        "usage": {
+          "input_tokens": 11,
+          "output_tokens": 2,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0
+        },
+        "truncated": false
+      },
+      "stream": {
+        "text": "OK",
+        "provider_usage": {
+          "input_tokens": 11,
+          "output_tokens": 2
+        }
+      },
+      "tracked_usage": [
+        {
+          "project": "smoke-gpt",
+          "deployment": "gpt@openai",
+          "task_id": "one-shot",
+          "requests": 1,
+          "errors": 0,
+          "input_tokens": 11,
+          "output_tokens": 2,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0,
+          "unpriced": 1,
+          "estimated_requests": 0,
+          "avg_latency_ms": 3254.0,
+          "avg_overhead_ms": 0.839,
+          "cost_usd": 0.0
+        },
+        {
+          "project": "smoke-gpt",
+          "deployment": "gpt@openai",
+          "task_id": "stream",
+          "requests": 1,
+          "errors": 0,
+          "input_tokens": 5,
+          "output_tokens": 16,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0,
+          "unpriced": 1,
+          "estimated_requests": 1,
+          "avg_latency_ms": 3551.0,
+          "avg_overhead_ms": 0.0,
+          "cost_usd": 0.0
+        }
+      ],
+      "status": "passed"
+    },
+    "gemini": {
+      "credential_variable": "GOOGLE_AI_STUDIO_API_KEY",
+      "present": true,
+      "model": "gemini-3.1-flash-lite",
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "paused_blocks_without_api_call": true,
+        "rpm_blocks_without_api_call": true,
+        "stream_holds_concurrency_and_visible_active": true,
+        "live_pause_blocks_new_calls": true,
+        "existing_stream_finishes_after_live_pause": true,
+        "stream_releases_all_concurrency": true,
+        "task_job_usage_tracking": true
+      },
+      "stream": {
+        "text": "OK.",
+        "provider_usage": {
+          "input_tokens": 5,
+          "output_tokens": 2
+        }
+      },
+      "tracked_usage": [
+        {
+          "project": "smoke-gemini",
+          "deployment": "gemini@google",
+          "task_id": "stream",
+          "requests": 1,
+          "errors": 0,
+          "input_tokens": 7,
+          "output_tokens": 16,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0,
+          "unpriced": 1,
+          "estimated_requests": 1,
+          "avg_latency_ms": 1530.0,
+          "avg_overhead_ms": 0.0,
+          "cost_usd": 0.0
+        }
+      ],
+      "status": "passed",
+      "normal": {
+        "text": "OK.",
+        "usage": {
+          "input_tokens": 5,
+          "output_tokens": 2,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0
+        },
+        "truncated": false
+      }
+    }
+  },
+  "all_successful_live_usage": {
+    "gpt": {
+      "input_tokens": 22,
+      "output_tokens": 4,
+      "successful_generations": 2
+    },
+    "gemini": {
+      "input_tokens": 15,
+      "output_tokens": 6,
+      "successful_generations": 3
+    }
+  },
+  "output_cap_per_request": 16,
+  "automatic_retries": false,
+  "not_accessible": [
+    {
+      "model": "gemini-2.5-flash-lite",
+      "status": 404,
+      "reason": "Provider restricts model to existing users; tested available gemini-3.1-flash-lite instead."
+    }
+  ],
+  "limitations": [
+    "Quota backend is fakeredis running Redis Lua, not a deployed Redis server.",
+    "Native streaming tracker stores conservative estimates; provider-reported counts are recorded separately here.",
+    "Smoke harness reran a Gemini normal call after relaxing its punctuation assertion; all successful runs are included in spend totals.",
+    "Only direct OpenAI and Google AI Studio routes were tested; other .env credentials were not used."
+  ],
+  "source_reports": [
+    "live_api_smoke_20261006_090738.json",
+    "live_api_smoke_20261006_090746.json",
+    "live_api_smoke_20261006_090954.json",
+    "live_api_smoke_20261006_091151.json",
+    "live_api_smoke_20261006_091441.json",
+    "live_api_smoke_20261006_091541.json"
+  ],
+  "estimated_cost_usd": {
+    "by_provider": {
+      "gpt": 3.8000000000000005e-06,
+      "gemini": 1.275e-05
+    },
+    "total": 1.655e-05,
+    "basis": "Provider-reported successful token counts at published standard paid text rates; actual invoice not verified. Free-tier charges can be lower.",
+    "sources": [
+      "https://developers.openai.com/api/docs/models/gpt-4.1-nano",
+      "https://ai.google.dev/gemini-api/docs/pricing"
+    ]
+  }
+}

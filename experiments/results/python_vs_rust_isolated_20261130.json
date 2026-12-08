@@ -1,0 +1,1051 @@
+{
+  "run_date": "2026-11-30",
+  "experiment": "isolated real-tokenjuggler python vs feature-parity rust (production Lua)",
+  "gateway_limits": {
+    "cpus": 1.0,
+    "memory_mib": 512
+  },
+  "redis_timeout_ms": 500,
+  "direct_baseline": [
+    {
+      "name": "direct_500",
+      "offered": 3000,
+      "elapsed_sec": 6.027,
+      "achieved_rps": 497.76,
+      "status_counts": {
+        "complete": 3000
+      },
+      "ttfc_ms": {
+        "p50": 11.06,
+        "p95": 12.4,
+        "p99": 16.31,
+        "max": 44.69
+      },
+      "total_ms": {
+        "p50": 29.02,
+        "p95": 31.33,
+        "p99": 37.88,
+        "max": 62.16
+      },
+      "pre_upstream_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "generator_lag_ms": {
+        "p50": 0.89,
+        "p95": 1.95,
+        "p99": 2.75,
+        "max": 16.95
+      }
+    },
+    {
+      "name": "direct_1500",
+      "offered": 9000,
+      "elapsed_sec": 6.029,
+      "achieved_rps": 1492.77,
+      "status_counts": {
+        "complete": 9000
+      },
+      "ttfc_ms": {
+        "p50": 11.11,
+        "p95": 12.75,
+        "p99": 14.44,
+        "max": 27.98
+      },
+      "total_ms": {
+        "p50": 28.49,
+        "p95": 31.2,
+        "p99": 33.6,
+        "max": 47.4
+      },
+      "pre_upstream_ms": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0,
+        "max": 0
+      },
+      "generator_lag_ms": {
+        "p50": 0.57,
+        "p95": 1.84,
+        "p99": 2.45,
+        "max": 8.97
+      }
+    }
+  ],
+  "runs": [
+    {
+      "lang": "python",
+      "repeat": 1,
+      "sweep": [
+        {
+          "name": "steady_200",
+          "offered": 1600,
+          "elapsed_sec": 8.027,
+          "achieved_rps": 199.33,
+          "status_counts": {
+            "complete": 1600
+          },
+          "ttfc_ms": {
+            "p50": 12.53,
+            "p95": 14.7,
+            "p99": 16.95,
+            "max": 26.22
+          },
+          "total_ms": {
+            "p50": 31.49,
+            "p95": 34.43,
+            "p99": 38.56,
+            "max": 52.19
+          },
+          "pre_upstream_ms": {
+            "p50": 0.8,
+            "p95": 1.61,
+            "p99": 3.39,
+            "max": 6.61
+          },
+          "generator_lag_ms": {
+            "p50": 0.43,
+            "p95": 1.47,
+            "p99": 1.57,
+            "max": 4.42
+          }
+        },
+        {
+          "name": "steady_500",
+          "offered": 4000,
+          "elapsed_sec": 8.985,
+          "achieved_rps": 445.2,
+          "status_counts": {
+            "complete": 4000
+          },
+          "ttfc_ms": {
+            "p50": 14.17,
+            "p95": 1597.7,
+            "p99": 2542.92,
+            "max": 3946.56
+          },
+          "total_ms": {
+            "p50": 35.5,
+            "p95": 1650.66,
+            "p99": 2586.52,
+            "max": 3971.39
+          },
+          "pre_upstream_ms": {
+            "p50": 1.26,
+            "p95": 17.22,
+            "p99": 27.41,
+            "max": 77.51
+          },
+          "generator_lag_ms": {
+            "p50": 0.52,
+            "p95": 1.63,
+            "p99": 2.26,
+            "max": 9.37
+          }
+        },
+        {
+          "name": "push_1000",
+          "offered": 8000,
+          "elapsed_sec": 33.152,
+          "achieved_rps": 92.21,
+          "status_counts": {
+            "client_timeout": 4650,
+            "complete": 3057,
+            "conn_err": 127,
+            "stream_err": 166
+          },
+          "ttfc_ms": {
+            "p50": 3058.52,
+            "p95": 12629.33,
+            "p99": 14008.46,
+            "max": 14782.95
+          },
+          "total_ms": {
+            "p50": 3418.77,
+            "p95": 13383.72,
+            "p99": 14622.82,
+            "max": 14975.56
+          },
+          "pre_upstream_ms": {
+            "p50": 22.54,
+            "p95": 86.06,
+            "p99": 115.36,
+            "max": 203.5
+          },
+          "generator_lag_ms": {
+            "p50": 1.47,
+            "p95": 10084.77,
+            "p99": 10135.25,
+            "max": 10153.65
+          }
+        },
+        {
+          "name": "push_2000",
+          "offered": 16000,
+          "elapsed_sec": 46.835,
+          "achieved_rps": 45.5,
+          "status_counts": {
+            "client_timeout": 6076,
+            "complete": 2131,
+            "conn_err": 7751,
+            "stream_err": 42
+          },
+          "ttfc_ms": {
+            "p50": 6801.11,
+            "p95": 14080.08,
+            "p99": 14550.46,
+            "max": 14873.14
+          },
+          "total_ms": {
+            "p50": 7124.26,
+            "p95": 14437.1,
+            "p99": 14835.4,
+            "max": 15001.29
+          },
+          "pre_upstream_ms": {
+            "p50": 34.01,
+            "p95": 83.51,
+            "p99": 159.52,
+            "max": 327.31
+          },
+          "generator_lag_ms": {
+            "p50": 6540.4,
+            "p95": 22910.74,
+            "p99": 23809.65,
+            "max": 24828.57
+          }
+        },
+        {
+          "name": "concurrency_400",
+          "offered": 1600,
+          "elapsed_sec": 27.76,
+          "achieved_rps": 54.76,
+          "status_counts": {
+            "client_timeout": 76,
+            "complete": 1520,
+            "http_503": 1,
+            "stream_err": 3
+          },
+          "ttfc_ms": {
+            "p50": 4505.96,
+            "p95": 11664.2,
+            "p99": 13210.96,
+            "max": 14572.64
+          },
+          "total_ms": {
+            "p50": 5280.82,
+            "p95": 12684.64,
+            "p99": 14262.28,
+            "max": 14999.99
+          },
+          "pre_upstream_ms": {
+            "p50": 100.74,
+            "p95": 534.17,
+            "p99": 715.08,
+            "max": 1628.51
+          },
+          "generator_lag_ms": {
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        {
+          "name": "failover_10pct",
+          "offered": 1200,
+          "elapsed_sec": 6.021,
+          "achieved_rps": 199.29,
+          "status_counts": {
+            "complete": 1200
+          },
+          "ttfc_ms": {
+            "p50": 12.49,
+            "p95": 14.61,
+            "p99": 24.93,
+            "max": 69.58
+          },
+          "total_ms": {
+            "p50": 25.53,
+            "p95": 28.01,
+            "p99": 48.9,
+            "max": 83.97
+          },
+          "pre_upstream_ms": {
+            "p50": 0.73,
+            "p95": 1.31,
+            "p99": 3.1,
+            "max": 55.75
+          },
+          "generator_lag_ms": {
+            "p50": 0.78,
+            "p95": 1.96,
+            "p99": 2.03,
+            "max": 2.97
+          }
+        }
+      ],
+      "cgroup_delta": {
+        "cpu_sec": 120.106,
+        "throttled_sec": 0.676,
+        "nr_throttled": 363,
+        "memory_before_mib": 64.98,
+        "memory_after_mib": 140.19,
+        "memory_peak_mib": 144.8,
+        "oom_killed": false
+      },
+      "holds_after_sweep": {},
+      "fault_redis_pause": {
+        "phase": {
+          "name": "redis_pause_3s",
+          "offered": 2000,
+          "elapsed_sec": 10.128,
+          "achieved_rps": 157.39,
+          "status_counts": {
+            "complete": 1594,
+            "http_503": 401,
+            "stream_err": 5
+          },
+          "ttfc_ms": {
+            "p50": 75.61,
+            "p95": 1431.54,
+            "p99": 2246.6,
+            "max": 3355.36
+          },
+          "total_ms": {
+            "p50": 161.12,
+            "p95": 1539.22,
+            "p99": 2362.7,
+            "max": 3455.22
+          },
+          "pre_upstream_ms": {
+            "p50": 13.36,
+            "p95": 1508.28,
+            "p99": 1545.57,
+            "max": 1589.42
+          },
+          "generator_lag_ms": {
+            "p50": 0.56,
+            "p95": 2.04,
+            "p99": 2.3,
+            "max": 4.89
+          }
+        },
+        "holds_immediate": {}
+      }
+    },
+    {
+      "lang": "rust",
+      "repeat": 1,
+      "sweep": [
+        {
+          "name": "steady_200",
+          "offered": 1600,
+          "elapsed_sec": 8.048,
+          "achieved_rps": 198.8,
+          "status_counts": {
+            "complete": 1600
+          },
+          "ttfc_ms": {
+            "p50": 11.75,
+            "p95": 13.34,
+            "p99": 14.3,
+            "max": 18.07
+          },
+          "total_ms": {
+            "p50": 52.84,
+            "p95": 54.67,
+            "p99": 55.7,
+            "max": 59.03
+          },
+          "pre_upstream_ms": {
+            "p50": 0.32,
+            "p95": 0.63,
+            "p99": 1.25,
+            "max": 3.48
+          },
+          "generator_lag_ms": {
+            "p50": 0.99,
+            "p95": 2.07,
+            "p99": 2.27,
+            "max": 4.26
+          }
+        },
+        {
+          "name": "steady_500",
+          "offered": 4000,
+          "elapsed_sec": 8.052,
+          "achieved_rps": 496.79,
+          "status_counts": {
+            "complete": 4000
+          },
+          "ttfc_ms": {
+            "p50": 11.5,
+            "p95": 12.99,
+            "p99": 14.68,
+            "max": 22.55
+          },
+          "total_ms": {
+            "p50": 52.74,
+            "p95": 54.26,
+            "p99": 56.32,
+            "max": 63.96
+          },
+          "pre_upstream_ms": {
+            "p50": 0.28,
+            "p95": 0.63,
+            "p99": 1.19,
+            "max": 9.28
+          },
+          "generator_lag_ms": {
+            "p50": 0.72,
+            "p95": 1.83,
+            "p99": 2.24,
+            "max": 9.71
+          }
+        },
+        {
+          "name": "push_1000",
+          "offered": 8000,
+          "elapsed_sec": 8.051,
+          "achieved_rps": 993.61,
+          "status_counts": {
+            "complete": 8000
+          },
+          "ttfc_ms": {
+            "p50": 11.32,
+            "p95": 13.11,
+            "p99": 17,
+            "max": 29.26
+          },
+          "total_ms": {
+            "p50": 52.29,
+            "p95": 54.49,
+            "p99": 57.86,
+            "max": 65.14
+          },
+          "pre_upstream_ms": {
+            "p50": 0.23,
+            "p95": 0.7,
+            "p99": 1.76,
+            "max": 7.66
+          },
+          "generator_lag_ms": {
+            "p50": 0.32,
+            "p95": 1.48,
+            "p99": 2.26,
+            "max": 8.13
+          }
+        },
+        {
+          "name": "push_2000",
+          "offered": 16000,
+          "elapsed_sec": 8.052,
+          "achieved_rps": 1987.12,
+          "status_counts": {
+            "complete": 16000
+          },
+          "ttfc_ms": {
+            "p50": 11.21,
+            "p95": 12.58,
+            "p99": 14.06,
+            "max": 29.11
+          },
+          "total_ms": {
+            "p50": 52.14,
+            "p95": 54.03,
+            "p99": 55.15,
+            "max": 69.7
+          },
+          "pre_upstream_ms": {
+            "p50": 0.2,
+            "p95": 0.71,
+            "p99": 1.46,
+            "max": 11.97
+          },
+          "generator_lag_ms": {
+            "p50": 0.48,
+            "p95": 1.67,
+            "p99": 2,
+            "max": 5.36
+          }
+        },
+        {
+          "name": "concurrency_400",
+          "offered": 1600,
+          "elapsed_sec": 1.315,
+          "achieved_rps": 1216.61,
+          "status_counts": {
+            "complete": 1600
+          },
+          "ttfc_ms": {
+            "p50": 55.23,
+            "p95": 147.34,
+            "p99": 308.41,
+            "max": 308.86
+          },
+          "total_ms": {
+            "p50": 262.19,
+            "p95": 354.94,
+            "p99": 516.69,
+            "max": 518.77
+          },
+          "pre_upstream_ms": {
+            "p50": 2.04,
+            "p95": 6.43,
+            "p99": 24.82,
+            "max": 32.59
+          },
+          "generator_lag_ms": {
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        {
+          "name": "failover_10pct",
+          "offered": 1200,
+          "elapsed_sec": 6.049,
+          "achieved_rps": 198.38,
+          "status_counts": {
+            "complete": 1200
+          },
+          "ttfc_ms": {
+            "p50": 11.99,
+            "p95": 13.51,
+            "p99": 14.4,
+            "max": 24.12
+          },
+          "total_ms": {
+            "p50": 52.96,
+            "p95": 54.84,
+            "p99": 56.04,
+            "max": 65.71
+          },
+          "pre_upstream_ms": {
+            "p50": 0.4,
+            "p95": 0.77,
+            "p99": 1.23,
+            "max": 2.57
+          },
+          "generator_lag_ms": {
+            "p50": 0.91,
+            "p95": 1.96,
+            "p99": 2.31,
+            "max": 7.78
+          }
+        }
+      ],
+      "cgroup_delta": {
+        "cpu_sec": 7.727,
+        "throttled_sec": 0.014,
+        "nr_throttled": 1,
+        "memory_before_mib": 6.29,
+        "memory_after_mib": 44.64,
+        "memory_peak_mib": 47.76,
+        "oom_killed": false
+      },
+      "holds_after_sweep": {},
+      "fault_redis_pause": {
+        "phase": {
+          "name": "redis_pause_3s",
+          "offered": 2000,
+          "elapsed_sec": 10.047,
+          "achieved_rps": 148.6,
+          "status_counts": {
+            "complete": 1493,
+            "http_503": 507
+          },
+          "ttfc_ms": {
+            "p50": 12.01,
+            "p95": 142.72,
+            "p99": 440.65,
+            "max": 511.08
+          },
+          "total_ms": {
+            "p50": 52.93,
+            "p95": 177.87,
+            "p99": 482.7,
+            "max": 553.16
+          },
+          "pre_upstream_ms": {
+            "p50": 0.44,
+            "p95": 502.15,
+            "p99": 502.97,
+            "max": 503.68
+          },
+          "generator_lag_ms": {
+            "p50": 0.96,
+            "p95": 2.22,
+            "p99": 2.37,
+            "max": 11.37
+          }
+        },
+        "holds_immediate": {
+          "tjbench:conc:primary": 507
+        }
+      }
+    },
+    {
+      "lang": "python",
+      "repeat": 2,
+      "sweep": [
+        {
+          "name": "steady_200",
+          "offered": 1600,
+          "elapsed_sec": 8.026,
+          "achieved_rps": 199.35,
+          "status_counts": {
+            "complete": 1600
+          },
+          "ttfc_ms": {
+            "p50": 12.73,
+            "p95": 15.39,
+            "p99": 18.25,
+            "max": 28.7
+          },
+          "total_ms": {
+            "p50": 31.68,
+            "p95": 35.99,
+            "p99": 42.29,
+            "max": 52.98
+          },
+          "pre_upstream_ms": {
+            "p50": 0.8,
+            "p95": 2.17,
+            "p99": 3.16,
+            "max": 14.47
+          },
+          "generator_lag_ms": {
+            "p50": 0.58,
+            "p95": 1.66,
+            "p99": 1.75,
+            "max": 5.79
+          }
+        },
+        {
+          "name": "steady_500",
+          "offered": 4000,
+          "elapsed_sec": 8.029,
+          "achieved_rps": 498.17,
+          "status_counts": {
+            "complete": 4000
+          },
+          "ttfc_ms": {
+            "p50": 12.28,
+            "p95": 15.1,
+            "p99": 37.83,
+            "max": 107.72
+          },
+          "total_ms": {
+            "p50": 30.91,
+            "p95": 36.75,
+            "p99": 58.53,
+            "max": 137.54
+          },
+          "pre_upstream_ms": {
+            "p50": 0.53,
+            "p95": 1.57,
+            "p99": 3.59,
+            "max": 36.18
+          },
+          "generator_lag_ms": {
+            "p50": 0.61,
+            "p95": 1.83,
+            "p99": 2.04,
+            "max": 2.22
+          }
+        },
+        {
+          "name": "push_1000",
+          "offered": 8000,
+          "elapsed_sec": 32.331,
+          "achieved_rps": 130.37,
+          "status_counts": {
+            "client_timeout": 3625,
+            "complete": 4215,
+            "stream_err": 160
+          },
+          "ttfc_ms": {
+            "p50": 2307.43,
+            "p95": 11847.66,
+            "p99": 14203.06,
+            "max": 14878.05
+          },
+          "total_ms": {
+            "p50": 2558.16,
+            "p95": 12536.98,
+            "p99": 14574.86,
+            "max": 14994.49
+          },
+          "pre_upstream_ms": {
+            "p50": 14.45,
+            "p95": 61.18,
+            "p99": 85.89,
+            "max": 208.65
+          },
+          "generator_lag_ms": {
+            "p50": 0.74,
+            "p95": 8376.89,
+            "p99": 9228.69,
+            "max": 9332.18
+          }
+        },
+        {
+          "name": "push_2000",
+          "offered": 16000,
+          "elapsed_sec": 50.435,
+          "achieved_rps": 57.18,
+          "status_counts": {
+            "client_timeout": 6981,
+            "complete": 2884,
+            "conn_err": 6036,
+            "stream_err": 99
+          },
+          "ttfc_ms": {
+            "p50": 5647.32,
+            "p95": 13853.65,
+            "p99": 14599,
+            "max": 14887.03
+          },
+          "total_ms": {
+            "p50": 6028.02,
+            "p95": 14253.86,
+            "p99": 14825.2,
+            "max": 14995.1
+          },
+          "pre_upstream_ms": {
+            "p50": 17.58,
+            "p95": 88.26,
+            "p99": 389.01,
+            "max": 553.11
+          },
+          "generator_lag_ms": {
+            "p50": 7140.53,
+            "p95": 24261.64,
+            "p99": 26925.89,
+            "max": 27438.14
+          }
+        },
+        {
+          "name": "concurrency_400",
+          "offered": 1600,
+          "elapsed_sec": 37.658,
+          "achieved_rps": 25.55,
+          "status_counts": {
+            "client_timeout": 372,
+            "complete": 962,
+            "conn_err": 251,
+            "stream_err": 15
+          },
+          "ttfc_ms": {
+            "p50": 4277.03,
+            "p95": 11105.69,
+            "p99": 13854.51,
+            "max": 14407.4
+          },
+          "total_ms": {
+            "p50": 5032.46,
+            "p95": 11763.06,
+            "p99": 14610.49,
+            "max": 14999.94
+          },
+          "pre_upstream_ms": {
+            "p50": 61.05,
+            "p95": 119.55,
+            "p99": 135.07,
+            "max": 165.92
+          },
+          "generator_lag_ms": {
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        {
+          "name": "failover_10pct",
+          "offered": 1200,
+          "elapsed_sec": 6.019,
+          "achieved_rps": 199.36,
+          "status_counts": {
+            "complete": 1200
+          },
+          "ttfc_ms": {
+            "p50": 12.48,
+            "p95": 15.57,
+            "p99": 60.52,
+            "max": 103.18
+          },
+          "total_ms": {
+            "p50": 25.35,
+            "p95": 29.69,
+            "p99": 87.83,
+            "max": 118.33
+          },
+          "pre_upstream_ms": {
+            "p50": 0.58,
+            "p95": 2.09,
+            "p99": 4.24,
+            "max": 88.62
+          },
+          "generator_lag_ms": {
+            "p50": 0.7,
+            "p95": 1.9,
+            "p99": 1.96,
+            "max": 2.4
+          }
+        }
+      ],
+      "cgroup_delta": {
+        "cpu_sec": 130.575,
+        "throttled_sec": 0.616,
+        "nr_throttled": 255,
+        "memory_before_mib": 64.5,
+        "memory_after_mib": 141.4,
+        "memory_peak_mib": 146.33,
+        "oom_killed": false
+      },
+      "holds_after_sweep": {},
+      "fault_redis_pause": null
+    },
+    {
+      "lang": "rust",
+      "repeat": 2,
+      "sweep": [
+        {
+          "name": "steady_200",
+          "offered": 1600,
+          "elapsed_sec": 8.048,
+          "achieved_rps": 198.8,
+          "status_counts": {
+            "complete": 1600
+          },
+          "ttfc_ms": {
+            "p50": 11.47,
+            "p95": 13.2,
+            "p99": 14.41,
+            "max": 19.72
+          },
+          "total_ms": {
+            "p50": 52.67,
+            "p95": 54.13,
+            "p99": 55.95,
+            "max": 60.06
+          },
+          "pre_upstream_ms": {
+            "p50": 0.27,
+            "p95": 0.57,
+            "p99": 1.04,
+            "max": 8.09
+          },
+          "generator_lag_ms": {
+            "p50": 0.9,
+            "p95": 1.91,
+            "p99": 2.09,
+            "max": 9.37
+          }
+        },
+        {
+          "name": "steady_500",
+          "offered": 4000,
+          "elapsed_sec": 8.051,
+          "achieved_rps": 496.84,
+          "status_counts": {
+            "complete": 4000
+          },
+          "ttfc_ms": {
+            "p50": 11.37,
+            "p95": 12.63,
+            "p99": 14.79,
+            "max": 20.9
+          },
+          "total_ms": {
+            "p50": 52.65,
+            "p95": 54.11,
+            "p99": 56.57,
+            "max": 62.56
+          },
+          "pre_upstream_ms": {
+            "p50": 0.25,
+            "p95": 0.53,
+            "p99": 0.97,
+            "max": 5.37
+          },
+          "generator_lag_ms": {
+            "p50": 0.86,
+            "p95": 1.95,
+            "p99": 2.25,
+            "max": 7.7
+          }
+        },
+        {
+          "name": "push_1000",
+          "offered": 8000,
+          "elapsed_sec": 8.051,
+          "achieved_rps": 993.72,
+          "status_counts": {
+            "complete": 8000
+          },
+          "ttfc_ms": {
+            "p50": 11.29,
+            "p95": 12.62,
+            "p99": 14.9,
+            "max": 31.36
+          },
+          "total_ms": {
+            "p50": 52.24,
+            "p95": 54.05,
+            "p99": 55.4,
+            "max": 61.44
+          },
+          "pre_upstream_ms": {
+            "p50": 0.24,
+            "p95": 0.58,
+            "p99": 1.2,
+            "max": 8.2
+          },
+          "generator_lag_ms": {
+            "p50": 0.49,
+            "p95": 1.64,
+            "p99": 1.82,
+            "max": 6.8
+          }
+        },
+        {
+          "name": "push_2000",
+          "offered": 16000,
+          "elapsed_sec": 8.053,
+          "achieved_rps": 1986.76,
+          "status_counts": {
+            "complete": 16000
+          },
+          "ttfc_ms": {
+            "p50": 11.19,
+            "p95": 12.72,
+            "p99": 15.62,
+            "max": 28.96
+          },
+          "total_ms": {
+            "p50": 52.11,
+            "p95": 54.08,
+            "p99": 56.27,
+            "max": 69.87
+          },
+          "pre_upstream_ms": {
+            "p50": 0.2,
+            "p95": 0.69,
+            "p99": 1.47,
+            "max": 6.94
+          },
+          "generator_lag_ms": {
+            "p50": 0.39,
+            "p95": 1.74,
+            "p99": 2.01,
+            "max": 9.74
+          }
+        },
+        {
+          "name": "concurrency_400",
+          "offered": 1600,
+          "elapsed_sec": 1.134,
+          "achieved_rps": 1410.42,
+          "status_counts": {
+            "complete": 1600
+          },
+          "ttfc_ms": {
+            "p50": 58.15,
+            "p95": 121.18,
+            "p99": 124.44,
+            "max": 125.05
+          },
+          "total_ms": {
+            "p50": 266.93,
+            "p95": 335.06,
+            "p99": 339.5,
+            "max": 339.88
+          },
+          "pre_upstream_ms": {
+            "p50": 4.21,
+            "p95": 9.97,
+            "p99": 11.65,
+            "max": 11.8
+          },
+          "generator_lag_ms": {
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "max": 0
+          }
+        },
+        {
+          "name": "failover_10pct",
+          "offered": 1200,
+          "elapsed_sec": 6.048,
+          "achieved_rps": 198.41,
+          "status_counts": {
+            "complete": 1200
+          },
+          "ttfc_ms": {
+            "p50": 11.54,
+            "p95": 13.18,
+            "p99": 14.61,
+            "max": 18.77
+          },
+          "total_ms": {
+            "p50": 52.77,
+            "p95": 54.69,
+            "p99": 55.83,
+            "max": 59.69
+          },
+          "pre_upstream_ms": {
+            "p50": 0.3,
+            "p95": 0.57,
+            "p99": 1.26,
+            "max": 3.45
+          },
+          "generator_lag_ms": {
+            "p50": 0.71,
+            "p95": 1.73,
+            "p99": 1.94,
+            "max": 6.3
+          }
+        }
+      ],
+      "cgroup_delta": {
+        "cpu_sec": 7.084,
+        "throttled_sec": 0.0,
+        "nr_throttled": 0,
+        "memory_before_mib": 2.25,
+        "memory_after_mib": 37.83,
+        "memory_peak_mib": 41.35,
+        "oom_killed": false
+      },
+      "holds_after_sweep": {},
+      "fault_redis_pause": null
+    }
+  ],
+  "inprocess_python_breakdown": {
+    "in_process": {
+      "backend": "in_process",
+      "calls": 1000,
+      "avg_wall_ms": 0.347,
+      "avg_cpu_ms": 0.175,
+      "p50_ms": 0.332,
+      "p95_ms": 0.392,
+      "p99_ms": 0.483
+    },
+    "redis_local": {
+      "backend": "redis_local",
+      "calls": 1000,
+      "avg_wall_ms": 1.465,
+      "avg_cpu_ms": 0.571,
+      "p50_ms": 1.422,
+      "p95_ms": 1.641,
+      "p99_ms": 2.019
+    }
+  }
+}

@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- agent-kit: interactive from=04-redis-and-quota-storage.agentk.md source_commit=f614752425d9f096f848c3971f3f512c004b9cf7 built=2026-11-10 -->
+<title>How Redis stores and protects shared quota · tokenjuggler</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style>
+</head><body><main>
+<nav class="top" aria-label="Pages"><a href="index.html">All interactive docs</a> <a href="03-routing-and-request-flow.html">Previous</a> <a href="05-central-configuration-flow.html">Next</a> <a href="../04-redis-and-quota-storage.agentk.md">Text version</a></nav>
+<header><h1>How Redis stores and protects shared quota</h1><p class="meta">tokenjuggler · source f614752425d9 · built 2026-11-10</p><p>Redis is the shared state store. It holds quota debt, concurrency leases, configuration, usage, and runtime observations.
+There is no built-in SQL database or ORM. Lua scripts run the accounting operations inside Redis.
+The Python backend prepares script arguments; the limiter remembers which buckets paid for each hold.</p></header>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#example">Concrete example</a></li><li><a href="#map">The parts</a></li><li><a href="#flow">Follow the example</a></li><li><a href="#details">How the parts work</a></li><li><a href="#data">The data and its owners</a></li><li><a href="#failures">When it fails</a></li><li><a href="#code">Code references</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+<section id="example"><h2>A concrete example</h2><p>This invented example uses namespace <code>tutorial</code>, model <code>demo</code>, and account <code>primary</code>.
+A request reserves 100 input tokens and 32 output tokens. The provider later reports 80 input and 12 output tokens.
+Settlement refunds 20 input and 20 output units to the buckets that paid. The request count remains charged.
+A hold is the in-memory record that connects this reservation to its later settlement.</p></section>
+<section id="map"><h2>The parts</h2><p>Choose a part to read its role and code reference.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="parts"><defs><marker id="arrow-parts" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Build all quota scopes"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Build all quota scopes</text></g><g data-node="n1" aria-label="Encode keys and arguments"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Encode keys and</text><text x="300" y="61" text-anchor="middle">arguments</text></g><g data-node="n2" aria-label="Select and reserve"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Select and reserve</text></g><g data-node="n3" aria-label="Keep concurrency alive"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Keep concurrency alive</text></g><g data-node="n4" aria-label="Correct accounting once"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Correct accounting once</text></g><g data-node="n5" aria-label="Store settlement and usage together"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Store settlement and</text><text x="100" y="191" text-anchor="middle">usage together</text></g><path class="arrow" style="marker-end:url(#arrow-parts)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M210,185 L190,185"/></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Build all quota scopes</strong><p><code>Limiter.plan()</code> builds deployment, account, project, task, reserve-pool, and concurrency checks. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a></p></template><template data-info="n1"><strong>Encode keys and arguments</strong><p><code>RedisBackend.acquire()</code> collects key indexes and encodes candidate plans as JSON for Lua. Code: <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a></p></template><template data-info="n2"><strong>Select and reserve</strong><p><code>acquire.lua</code> verifies the central version, checks availability, and commits one winning plan. Other callers cannot interleave commands within this script. Code: <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a></p></template><template data-info="n3"><strong>Keep concurrency alive</strong><p><code>renew.lua</code> extends only existing, unexpired ownership. A missing lease cannot be resurrected. Code: <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a></p></template><template data-info="n4"><strong>Correct accounting once</strong><p><code>Limiter._settle()</code> calculates actual-minus-reserved adjustments and supplies every held concurrency key. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a></p></template><template data-info="n5"><strong>Store settlement and usage together</strong><p><code>settle.lua</code> adjusts debt, removes leases, writes usage, and stores a one-hour settlement marker. Code: <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a></p></template></div></section>
+<section id="flow"><h2>Follow the example</h2><p>This is an invented local simulation. Next and Play show each step; they do not call providers or Redis.</p><div class="card" data-stepper><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="steps"><defs><marker id="arrow-steps" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Build all quota scopes"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Build all quota scopes</text></g><g data-node="n1" aria-label="Encode keys and arguments"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Encode keys and</text><text x="300" y="61" text-anchor="middle">arguments</text></g><g data-node="n2" aria-label="Select and reserve"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Select and reserve</text></g><g data-node="n3" aria-label="Keep concurrency alive"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Keep concurrency alive</text></g><g data-node="n4" aria-label="Correct accounting once"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Correct accounting once</text></g><g data-node="n5" aria-label="Store settlement and usage together"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Store settlement and</text><text x="100" y="191" text-anchor="middle">usage together</text></g><path class="arrow" style="marker-end:url(#arrow-steps)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M210,185 L190,185"/></svg></figure><div class="step" data-title="Build all quota scopes" data-hot="n0"><p><code>Limiter.plan()</code> builds deployment, account, project, task, reserve-pool, and concurrency checks. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a></p><p><strong>Invented example state:</strong> <code>Scopes: deployment + project + task</code></p></div><div class="step" data-title="Encode keys and arguments" data-hot="n1"><p><code>RedisBackend.acquire()</code> collects key indexes and encodes candidate plans as JSON for Lua. Code: <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a></p><p><strong>Invented example state:</strong> <code>Payload: keys + candidate plans</code></p></div><div class="step" data-title="Select and reserve" data-hot="n2"><p><code>acquire.lua</code> verifies the central version, checks availability, and commits one winning plan. Other callers cannot interleave commands within this script. Code: <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a></p><p><strong>Invented example state:</strong> <code>Hold: 100 input, 32 output</code></p></div><div class="step" data-title="Keep concurrency alive" data-hot="n3"><p><code>renew.lua</code> extends only existing, unexpired ownership. A missing lease cannot be resurrected. Code: <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a></p><p><strong>Invented example state:</strong> <code>Lease: request ID still owned</code></p></div><div class="step" data-title="Correct accounting once" data-hot="n4"><p><code>Limiter._settle()</code> calculates actual-minus-reserved adjustments and supplies every held concurrency key. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a></p><p><strong>Invented example state:</strong> <code>Refund: 20 input, 20 output</code></p></div><div class="step" data-title="Store settlement and usage together" data-hot="n5"><p><code>settle.lua</code> adjusts debt, removes leases, writes usage, and stores a one-hour settlement marker. Code: <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a></p><p><strong>Invented example state:</strong> <code>Done: marker + rollups + stream</code></p></div></div></section>
+<section id="details"><h2>How the parts work</h2><h3 id="key-families-and-their-owners">Key families and their owners</h3>
+<p>All keys start with <code>{namespace}</code>. The braces are a Redis hash tag: they keep related keys in the same hash slot.
+That naming rule does not make the default Redis client cluster-aware.</p>
+<ul>
+<li><code>{tutorial}:b:d:demo@primary:rpm</code>: string containing a theoretical arrival time in milliseconds. <code>acquire.lua</code> writes the reservation; <code>settle.lua</code> adjusts it.</li>
+<li>A bucket's <code>:rate</code> companion: string containing milliseconds per quota unit. Admission and settlement use it to preserve debt when rates change.</li>
+<li><code>{tutorial}:b:a:primary:&lt;kind&gt;</code>: additional account-wide rate debt. Project/task and reserve/pool scopes have their own <code>b:</code> keys.</li>
+<li><code>{tutorial}:conc:demo@primary</code>: sorted set of request IDs, scored by lease expiry. Admission adds members; renewal extends them; settlement removes them.</li>
+<li>Account, project, task, and reserve concurrency keys: more sorted sets checked and held for the same attempt. One call may hold several.</li>
+<li><code>{tutorial}:cool:demo@primary</code>: expiring cooldown string. <code>Limiter.cooldown()</code> writes it; admission checks its remaining lifetime.</li>
+<li><code>{tutorial}:rr:&lt;model&gt;</code>: round-robin counter, retained for one day after use.</li>
+<li><code>{tutorial}:settled:&lt;request_id&gt;</code>: one-hour duplicate-settlement marker. It protects refunds and usage from repeated cleanup.</li>
+<li><code>{tutorial}:config</code>: hash of version, YAML, SHA-256, update time, and author. <code>CentralConfig</code> writes it; clients and the UI read it.</li>
+<li><code>{tutorial}:config:history</code>: newest-first list, capped at 20 published entries. Rollback reads an old entry and publishes it as a new version.</li>
+<li><code>{tutorial}:u:&lt;project&gt;:&lt;deployment&gt;:&lt;granularity&gt;:&lt;bucket&gt;</code>: integer rollup hash. <code>{tutorial}:ut:...</code> adds task-level rollups.</li>
+<li><code>{tutorial}:u:idx</code> and <code>{tutorial}:ut:idx</code>: sets indexing known usage combinations. Usage reads these instead of scanning all Redis keys.</li>
+<li><code>{tutorial}:calls</code>: approximately capped recent-call stream. Settlement writes attempt fields; <code>recent_calls()</code> reads newest first.</li>
+<li><code>{tutorial}:runtime:calls</code> and <code>:workers</code>: sorted-set expiry indexes with companion <code>:data</code> hashes of JSON observations. Runtime writes them; the UI reads them.</li>
+</ul>
+<p>These relationships are application conventions, not SQL foreign keys. Configuration names a deployment; that identity appears in quota keys and usage records.
+One configured deployment can have many holds, many time-bucket hashes, and many attempt records.
+Exact key builders: <a href="../../src/tokenjuggler/limiter/__init__.py#L106">src/tokenjuggler/limiter/<strong>init</strong>.py:106</a>, <a href="../../src/tokenjuggler/tracking.py#L88">src/tokenjuggler/tracking.py:88</a>, <a href="../../src/tokenjuggler/central.py#L48">src/tokenjuggler/central.py:48</a>, <a href="../../src/tokenjuggler/limiter/backend.py#L243">src/tokenjuggler/limiter/backend.py:243</a>.</p>
+<h3 id="how-continuous-refill-works">How continuous refill works</h3>
+<p>The backend stores time debt rather than decrementing a counter every second.
+For a positive rate capacity, <code>per_unit_ms = window_ms / capacity</code>. Each admitted unit moves the theoretical arrival time forward.
+Elapsed time lets that debt drain. Admission checks whether the proposed time fits the burst allowance.
+This is Generic Cell Rate Algorithm (GCRA) arithmetic. <code>headroom</code> reduces usable capacity.
+<code>token_bucket</code> permits a full burst plus continuous refill. <code>sliding</code> halves the burst/refill capacity, trading throughput for a stricter rolling-window bound.
+Very small fractional request capacity still permits one request and then enforces its slower refill rate.</p>
+<h3 id="expiry-and-atomicity-boundaries">Expiry and atomicity boundaries</h3>
+<p>Rate keys expire after their calculated debt/burst horizon plus a margin. Concurrency members carry individual expiry times.
+Lease duration is provider timeout plus 30 seconds; renewal runs at about one third of that lease interval.
+Runtime observation liveness is 30 seconds, refreshed every 10 seconds. The physical observation keys have a longer expiry margin.
+Usage retention is two hours for minute buckets, eight days for hour buckets, and ninety days for day buckets.
+Usage index sets and the current central config have no automatic expiry in these writers.
+Acquire and settle are separate atomic scripts. A provider HTTPS call sits between them and cannot be part of a Redis transaction.
+Do not interpret all-or-nothing admission as zero Redis writes on denial: candidate checks can update rate metadata and remove expired members without reserving new capacity.</p>
+<h3 id="in-memory-equivalent">In-memory equivalent</h3>
+<p><code>InProcessBackend</code> uses a lock and Python dictionaries for matching admission and settlement arithmetic.
+It implements lease expiry, runtime expiry, and one-hour settlement deduplication.
+Its rollup hashes ignore Redis TTLs and live for the backend lifetime. It does not provide Redis's cross-process sharing or central version storage.
+See <a href="../../src/tokenjuggler/limiter/backend.py#L421">src/tokenjuggler/limiter/backend.py:421</a>.</p></section>
+<section id="data"><h2>The data and its owners</h2><p>Click a record family to see its fields, writer, reader, and relationships. Related key names and identities connect these records; no SQL foreign keys are enforced.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="records"><defs><marker id="arrow-records" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Rate buckets"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Rate buckets</text></g><g data-node="n1" aria-label="Concurrency leases"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Concurrency leases</text></g><g data-node="n2" aria-label="Config + history"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Config + history</text></g><g data-node="n3" aria-label="Usage + calls"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Usage + calls</text></g><g data-node="n4" aria-label="Runtime observations"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Runtime observations</text></g><g data-node="n5" aria-label="Settlement markers"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Settlement markers</text></g></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Rate buckets</strong><p>String: {tutorial}:b:<scope>:<kind>, plus :rate. Admission writes time debt; settlement adjusts it. One deployment has many scoped buckets. Sources: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a>, <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>, <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a>.</p></template><template data-info="n1"><strong>Concurrency leases</strong><p>Sorted set: request ID → expiry. Acquire writes, renew extends, settle removes. One hold can own several scopes. Sources: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a>, <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>, <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a>.</p></template><template data-info="n2"><strong>Config + history</strong><p>Hash: version/yaml/sha256/author/time; list: last 20 publications. CentralConfig writes; workers/admin read. One namespace has many historical versions. Sources: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a>, <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>, <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a>.</p></template><template data-info="n3"><strong>Usage + calls</strong><p>Hashes: integer totals per time bucket; sets: usage indexes; stream: recent attempts. Settlement writes; Tracker queries. One deployment has many buckets and attempts. Sources: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a>, <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>, <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a>.</p></template><template data-info="n4"><strong>Runtime observations</strong><p>Sorted-set expiry index plus :data hash. Runtime writes call/worker JSON; the UI reads live state. One worker can report many calls. Sources: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a>, <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>, <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a>.</p></template><template data-info="n5"><strong>Settlement markers</strong><p>String: {tutorial}:settled:<request_id>, TTL one hour. Settlement writes/checks it before repeating refunds or usage. Sources: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a>, <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a>, <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>, <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a>, <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>, <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a>.</p></template></div></section>
+<section id="failures"><h2>When it fails</h2><div class="card" data-toggle><div data-state="Normal result"><p>Admission returns a <code>Hold</code> or an <code>AcquireResult</code> with reasons and a possible wait.
+Settlement changes stored accounting and usage. Neither operation stores the prompt or file payload as quota data.</p></div><div data-state="Failure and edge cases"><p>A Redis failure does not authorize a provider call without admission. There is no automatic fallback from a failing shared backend to independent local counters.
+A dead worker stops renewing; leases eventually expire. That cannot recover exact unknown provider token usage.
+Deleting Redis state loses quota debt and may allow overspend. Losing central configuration also prevents new central clients from loading it.
+The one-hour marker is bounded duplicate protection, not indefinite exactly-once processing.</p></div></div></section>
+<section id="code"><h2>Where to read the code</h2><p>Source learning doc: <a href="../04-redis-and-quota-storage.agentk.md">04-redis-and-quota-storage.agentk.md</a>.</p><ol>
+<li><strong>Build all quota scopes.</strong> <code>Limiter.plan()</code> builds deployment, account, project, task, reserve-pool, and concurrency checks. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L196">src/tokenjuggler/limiter/<strong>init</strong>.py:196</a>.</li>
+<li><strong>Encode keys and arguments.</strong> <code>RedisBackend.acquire()</code> collects key indexes and encodes candidate plans as JSON for Lua. Code: <a href="../../src/tokenjuggler/limiter/backend.py#L156">src/tokenjuggler/limiter/backend.py:156</a>.</li>
+<li><strong>Select and reserve.</strong> <code>acquire.lua</code> verifies the central version, checks availability, and commits one winning plan. Other callers cannot interleave commands within this script. Code: <a href="../../src/tokenjuggler/limiter/lua/acquire.lua#L1">src/tokenjuggler/limiter/lua/acquire.lua:1</a>.</li>
+<li><strong>Keep concurrency alive.</strong> <code>renew.lua</code> extends only existing, unexpired ownership. A missing lease cannot be resurrected. Code: <a href="../../src/tokenjuggler/limiter/lua/renew.lua#L1">src/tokenjuggler/limiter/lua/renew.lua:1</a>.</li>
+<li><strong>Correct accounting once.</strong> <code>Limiter._settle()</code> calculates actual-minus-reserved adjustments and supplies every held concurrency key. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L359">src/tokenjuggler/limiter/<strong>init</strong>.py:359</a>.</li>
+<li><strong>Store settlement and usage together.</strong> <code>settle.lua</code> adjusts debt, removes leases, writes usage, and stores a one-hour settlement marker. Code: <a href="../../src/tokenjuggler/limiter/lua/settle.lua#L1">src/tokenjuggler/limiter/lua/settle.lua:1</a>.</li>
+</ol></section>
+<section id="quiz"><h2>Quiz</h2><p>Six questions: two easy, two medium, two hard. Choose an answer to reveal the explanation.</p><div id="quiz-list"></div><div id="score" aria-live="polite"><span>0 of 6 answered</span></div></section>
+</main><script type="application/json" id="quiz-data">[{"level": "easy", "q": "What does Redis store for quota enforcement?", "options": ["The full source code for every provider SDK", "Shared rate debt and active concurrency ownership", "The original file payload for every model call", "An SQL row for every generated output token"], "answer": 1, "why": "Quota keys hold accounting and leases, not model payloads. src/tokenjuggler/limiter/__init__.py:196"}, {"level": "easy", "q": "What does a hold connect?", "options": ["A provider API key to a browser login", "A YAML comment to an SQL migration", "A UI session to an application prompt", "A reservation to its later settlement"], "answer": 3, "why": "A Hold remembers paid buckets, costs, and concurrency keys. src/tokenjuggler/limiter/__init__.py:69"}, {"level": "medium", "q": "Why select a route inside the admission script?", "options": ["Selection and reservation must see one shared state", "Selection must happen after provider generation ends", "Selection must copy file bytes into every quota key", "Selection must create a separate namespace per call"], "answer": 0, "why": "Separate reads and writes would let callers race for the same room. src/tokenjuggler/limiter/backend.py:156"}, {"level": "medium", "q": "A call reserved 32 output tokens and used 12. What settles?", "options": ["A refund of all 32 units plus the request count", "A second charge of 32 units to every fallback route", "A refund of 20 output units to the paying buckets", "A transfer of 12 units to an unrelated namespace"], "answer": 2, "why": "Actual-minus-reserved is negative twenty; the request was still sent. src/tokenjuggler/limiter/__init__.py:359"}, {"level": "hard", "q": "What does a settlement marker protect against?", "options": ["A provider generating duplicate text across two calls", "Repeated cleanup refunding and recording the same hold", "A Redis restart restoring every old configuration", "A stale client keeping its quota policy forever"], "answer": 1, "why": "The marker guards settlement replay for one hour, not provider deduplication. src/tokenjuggler/limiter/lua/settle.lua:1"}, {"level": "hard", "q": "Why do namespace hash tags not prove cluster support?", "options": ["Hash tags force each script onto different Redis servers", "Hash tags prevent all Lua scripts from reading their keys", "The default connection removes braces from every key", "The default connection still lacks cluster redirect handling"], "answer": 3, "why": "Key colocation and cluster-aware client behavior are different requirements. src/tokenjuggler/limiter/backend.py:151"}]</script>
+<script>
+(function () {
+  // Before / after toggles.
+  document.querySelectorAll("[data-toggle]").forEach(function (box) {
+    var states = Array.prototype.slice.call(box.querySelectorAll(":scope > [data-state]"));
+    if (!states.length) return;
+    var bar = document.createElement("div"); bar.className = "controls";
+    var buttons = states.map(function (state, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = state.getAttribute("data-state");
+      b.addEventListener("click", function () { show(i); }); bar.appendChild(b); return b;
+    });
+    box.insertBefore(bar, box.firstChild);
+    function show(i) {
+      states.forEach(function (s, j) { s.hidden = j !== i; buttons[j].setAttribute("aria-pressed", String(j === i)); });
+    }
+    show(0);
+  });
+
+  // Clickable diagrams: a [data-node] in the SVG shows <template data-info>
+  // with the same id in the card's .panel.
+  document.querySelectorAll("[data-explore]").forEach(function (box) {
+    var panel = box.querySelector(".panel"); if (!panel) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    function pick(node) {
+      nodes.forEach(function (n) { n.classList.toggle("on", n === node); });
+      var info = box.querySelector('template[data-info="' + node.getAttribute("data-node") + '"]');
+      panel.textContent = "";
+      if (info) panel.appendChild(info.content.cloneNode(true));
+    }
+    nodes.forEach(function (node) {
+      node.setAttribute("tabindex", "0"); node.setAttribute("role", "button");
+      node.addEventListener("click", function () { pick(node); });
+      node.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(node); } });
+    });
+  });
+
+  // Step-through. A step's data-hot lights those [data-node] parts of the
+  // card's diagram. Play walks through the steps by itself.
+  document.querySelectorAll("[data-stepper]").forEach(function (box) {
+    var steps = Array.prototype.slice.call(box.querySelectorAll(":scope > .step"));
+    if (!steps.length) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    var bar = document.createElement("div"); bar.className = "controls";
+    function button(text) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; bar.appendChild(b); return b; }
+    var prev = button("← Back"), next = button("Next →"), play = button("▶ Play");
+    var label = document.createElement("span"); label.className = "progress"; label.setAttribute("aria-live", "polite");
+    bar.appendChild(label);
+    box.insertBefore(bar, box.firstChild);
+    var at = 0, timer = null;
+    function show() {
+      steps.forEach(function (s, j) { s.classList.toggle("on", j === at); });
+      var hot = " " + (steps[at].getAttribute("data-hot") || "") + " ";
+      nodes.forEach(function (n) { n.classList.toggle("on", hot.indexOf(" " + n.getAttribute("data-node") + " ") >= 0); });
+      prev.disabled = at === 0; next.disabled = at === steps.length - 1;
+      label.textContent = "Step " + (at + 1) + " of " + steps.length + ": " + (steps[at].getAttribute("data-title") || "");
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; play.textContent = "▶ Play"; } }
+    prev.addEventListener("click", function () { stop(); if (at > 0) { at--; show(); } });
+    next.addEventListener("click", function () { stop(); if (at < steps.length - 1) { at++; show(); } });
+    play.addEventListener("click", function () {
+      if (timer) { stop(); return; }
+      if (at === steps.length - 1) at = 0;
+      play.textContent = "❚❚ Pause"; show();
+      timer = setInterval(function () { if (at < steps.length - 1) { at++; show(); } else { stop(); } }, 1800);
+    });
+    show();
+  });
+
+  // Quiz.
+  var data = [];
+  try { data = JSON.parse(document.getElementById("quiz-data").textContent); } catch (e) { data = []; }
+  var list = document.getElementById("quiz-list"), score = document.querySelector("#score span");
+  var answered = 0, right = 0, letters = "ABCD";
+  function update() { score.textContent = answered + " of " + data.length + " answered, " + right + " right"; }
+  data.forEach(function (item, n) {
+    var box = document.createElement("div"); box.className = "q";
+    var level = document.createElement("div"); level.className = "level " + item.level;
+    level.textContent = (n + 1) + " · " + item.level;
+    var ask = document.createElement("div"); ask.className = "ask"; ask.textContent = item.q;
+    var why = document.createElement("div"); why.className = "why";
+    box.appendChild(level); box.appendChild(ask);
+    var buttons = item.options.map(function (text, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "opt";
+      b.textContent = letters[i] + ". " + text;
+      b.addEventListener("click", function () {
+        if (box.classList.contains("done")) return;
+        box.classList.add("done"); answered++;
+        if (i === item.answer) right++;
+        b.classList.add(i === item.answer ? "right" : "wrong");
+        buttons[item.answer].classList.add("right");
+        why.textContent = (i === item.answer ? "Right. " : "Not quite: the answer is " + letters[item.answer] + ". ") + item.why;
+        update();
+      });
+      box.appendChild(b); return b;
+    });
+    box.appendChild(why); list.appendChild(box);
+  });
+  update();
+})();
+</script>
+</body></html>

@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- agent-kit: interactive from=03-routing-and-request-flow.agentk.md source_commit=f614752425d9f096f848c3971f3f512c004b9cf7 built=2026-11-10 -->
+<title>Route a request, wait, and fail over · tokenjuggler</title>
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --text: #1f2328; --muted: #59636e;
+  --line: #d8dee4; --accent: #0b6bcb; --accent-soft: #e7f0fb;
+  --good: #1a7f37; --good-soft: #e6f4ea; --bad: #c62828; --bad-soft: #fdecea;
+  --warn-soft: #fff4e0; --code-bg: #f3f4f6;
+  --easy: #1a7f37; --medium: #9a6700; --hard: #c62828;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+    --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+    --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+    --warn-soft: #2b2212; --code-bg: #1e2329;
+    --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --surface: #181c21; --text: #e6e8eb; --muted: #9aa4af;
+  --line: #2d333b; --accent: #5ca9ff; --accent-soft: #15273b;
+  --good: #4ac26b; --good-soft: #13281a; --bad: #ff6b6b; --bad-soft: #2d1515;
+  --warn-soft: #2b2212; --code-bg: #1e2329;
+  --easy: #4ac26b; --medium: #d6a531; --hard: #ff6b6b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 1.8rem; line-height: 1.25; margin: 0 0 8px; }
+h2 { font-size: 1.35rem; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+.meta { color: var(--muted); font-size: .92rem; }
+a { color: var(--accent); }
+nav.toc { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 18px; margin: 24px 0; }
+nav.toc ol { margin: 6px 0 0; padding-left: 20px; }
+code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code-bg); padding: 1px 4px; border-radius: 4px; }
+pre { white-space: pre; overflow-x: auto; background: var(--code-bg); border: 1px solid var(--line);
+  border-radius: 8px; padding: 12px 14px; font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+pre code { background: none; padding: 0; }
+pre .add { background: var(--good-soft); display: block; }
+pre .del { background: var(--bad-soft); display: block; }
+.callout { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 16px 0; }
+.callout.warn { border-color: var(--medium); background: var(--warn-soft); }
+.callout strong:first-child { display: block; margin-bottom: 2px; }
+.skip { color: var(--muted); font-size: .92rem; font-style: italic; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.diagram { overflow-x: auto; }
+.diagram svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+.diagram svg text { fill: var(--text); font: 13px system-ui, sans-serif; }
+.diagram svg .box { fill: var(--surface); stroke: var(--line); }
+.diagram svg .hot { fill: var(--accent-soft); stroke: var(--accent); }
+.diagram svg .arrow { stroke: var(--muted); fill: none; marker-end: url(#arrowhead); }
+.caption { color: var(--muted); font-size: .9rem; text-align: center; margin-top: 6px; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+button { font: inherit; font-size: .92rem; cursor: pointer; border: 1px solid var(--line); background: var(--surface);
+  color: var(--text); border-radius: 8px; padding: 6px 12px; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:disabled { opacity: .45; cursor: default; }
+.step { display: none; }
+.step.on { display: block; }
+.progress { color: var(--muted); font-size: .9rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+.q .level { font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.q .level.easy { color: var(--easy); } .q .level.medium { color: var(--medium); } .q .level.hard { color: var(--hard); }
+.q .ask { margin: 4px 0 10px; font-weight: 600; }
+.q button.opt { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 8px 12px; }
+.q button.opt.right { border-color: var(--good); background: var(--good-soft); color: var(--text); }
+.q button.opt.wrong { border-color: var(--bad); background: var(--bad-soft); color: var(--text); }
+.q .why { display: none; margin-top: 10px; font-size: .95rem; }
+.q.done .why { display: block; }
+#score { position: sticky; bottom: 12px; text-align: center; margin-top: 24px; }
+#score span { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: .92rem; }
+/* shared */
+@media (max-width: 520px) { body { font-size: 16px; } h1 { font-size: 1.5rem; } }
+nav.top { display: flex; gap: 12px; flex-wrap: wrap; font-size: .92rem; margin-bottom: 18px; }
+.diagram svg [data-node] { cursor: pointer; }
+.diagram svg [data-node] rect { fill: var(--surface); stroke: var(--line); transition: fill .2s, stroke .2s; }
+.diagram svg [data-node].on rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.diagram svg [data-node]:focus { outline: none; }
+.diagram svg [data-node]:focus rect { stroke: var(--accent); stroke-dasharray: 4 3; }
+.diagram svg .flow { stroke: var(--accent); fill: none; stroke-dasharray: 6 5; animation: flow 1s linear infinite; marker-end: url(#arrowhead); }
+.diagram svg .col { fill: var(--muted); font-size: 12px; }
+.diagram svg .key { fill: var(--accent); font-size: 12px; font-weight: 600; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+@media (prefers-reduced-motion: reduce) { .diagram svg .flow { animation: none; } }
+.panel { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 10px; min-height: 3em; }
+.panel .hint { color: var(--muted); font-size: .92rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; margin: 12px 0; }
+th, td { border: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: var(--surface); }
+.table-wrap { overflow-x: auto; }
+</style>
+</head><body><main>
+<nav class="top" aria-label="Pages"><a href="index.html">All interactive docs</a> <a href="02-configuration-and-registry.html">Previous</a> <a href="04-redis-and-quota-storage.html">Next</a> <a href="../03-routing-and-request-flow.agentk.md">Text version</a></nav>
+<header><h1>Route a request, wait, and fail over</h1><p class="meta">tokenjuggler · source f614752425d9 · built 2026-11-10</p><p>The unified client accepts text or typed content parts. The router finds a capable route and reserves quota before the provider call.
+It settles each attempt and returns one common response shape. Waiting for capacity and recovering from a provider failure are different paths.</p></header>
+<nav class="toc" aria-label="Contents"><strong>Contents</strong><ol><li><a href="#example">Concrete example</a></li><li><a href="#map">The parts</a></li><li><a href="#flow">Follow the example</a></li><li><a href="#details">How the parts work</a></li><li><a href="#failures">When it fails</a></li><li><a href="#code">Code references</a></li><li><a href="#quiz">Quiz</a></li></ol></nav>
+<section id="example"><h2>A concrete example</h2><p>This invented call assumes <code>demo</code> has two deployments and a configured fallback model:</p>
+<pre><code class="language-python">result = await tj.generate(
+    &quot;demo&quot;, &quot;Name one planet.&quot;, system=&quot;Use one word.&quot;,
+    max_output_tokens=32, max_wait_seconds=2,
+)
+print(result.text, result.attempts, result.timings)
+</code></pre>
+<p>For a typed result, pass a Pydantic model class through <code>response_schema=</code>.
+For attachments, pass <code>[Text("Read this"), File.from_path("sample.pdf")]</code> using an invented local file you supply.
+<code>thinking</code> accepts <code>minimal</code>, <code>low</code>, <code>medium</code>, or <code>high</code>. <code>temperature</code> is sent only when explicitly set.</p></section>
+<section id="map"><h2>The parts</h2><p>Choose a part to read its role and code reference.</p><div class="card" data-explore><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="parts"><defs><marker id="arrow-parts" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Normalize and identify the call"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Normalize and identify</text><text x="100" y="61" text-anchor="middle">the call</text></g><g data-node="n1" aria-label="Build the route chain"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Build the route chain</text></g><g data-node="n2" aria-label="Estimate the reservation"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Estimate the</text><text x="500" y="61" text-anchor="middle">reservation</text></g><g data-node="n3" aria-label="Reserve a route"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Reserve a route</text></g><g data-node="n4" aria-label="Send and settle one attempt"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Send and settle one</text><text x="300" y="191" text-anchor="middle">attempt</text></g><g data-node="n5" aria-label="Return or try again"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Return or try again</text></g><path class="arrow" style="marker-end:url(#arrow-parts)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-parts)" d="M210,185 L190,185"/></svg></figure><div class="panel" aria-live="polite"><span class="hint">Choose a part to inspect it.</span></div><template data-info="n0"><strong>Normalize and identify the call</strong><p><code>generate()</code> creates parts, resolves task/job context, refreshes central config, and creates a runtime call. Code: <a href="../../src/tokenjuggler/client.py#L203">src/tokenjuggler/client.py:203</a></p></template><template data-info="n1"><strong>Build the route chain</strong><p><code>Router.generate()</code> considers the primary and its listed fallback models, then filters by required capabilities. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a></p></template><template data-info="n2"><strong>Estimate the reservation</strong><p><code>estimate_input_tokens()</code> counts text and files. <code>reservation_cost()</code> reserves full output in strict mode or a bounded guess in estimate mode. Code: <a href="../../src/tokenjuggler/estimate.py#L135">src/tokenjuggler/estimate.py:135</a></p></template><template data-info="n3"><strong>Reserve a route</strong><p><code>Limiter.acquire()</code> selects and admits one route atomically in the backend. A full route returns a wait estimate. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L263">src/tokenjuggler/limiter/<strong>init</strong>.py:263</a></p></template><template data-info="n4"><strong>Send and settle one attempt</strong><p><code>Router._attempt()</code> invokes the adapter and records actual usage, or settles a classified failure. Code: <a href="../../src/tokenjuggler/router.py#L182">src/tokenjuggler/router.py:182</a></p></template><template data-info="n5"><strong>Return or try again</strong><p>A successful response includes attempts and timings. If no route can proceed, the router waits within its remaining budget or raises. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a></p></template></div></section>
+<section id="flow"><h2>Follow the example</h2><p>This is an invented local simulation. Next and Play show each step; they do not call providers or Redis.</p><div class="card" data-stepper><figure class="diagram"><svg viewBox="0 0 600 260" role="img" aria-label="steps"><defs><marker id="arrow-steps" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs><g data-node="n0" aria-label="Normalize and identify the call"><rect x="10" y="10" width="180" height="90" rx="8"/><text x="100" y="42" text-anchor="middle">Normalize and identify</text><text x="100" y="61" text-anchor="middle">the call</text></g><g data-node="n1" aria-label="Build the route chain"><rect x="210" y="10" width="180" height="90" rx="8"/><text x="300" y="42" text-anchor="middle">Build the route chain</text></g><g data-node="n2" aria-label="Estimate the reservation"><rect x="410" y="10" width="180" height="90" rx="8"/><text x="500" y="42" text-anchor="middle">Estimate the</text><text x="500" y="61" text-anchor="middle">reservation</text></g><g data-node="n3" aria-label="Reserve a route"><rect x="410" y="140" width="180" height="90" rx="8"/><text x="500" y="172" text-anchor="middle">Reserve a route</text></g><g data-node="n4" aria-label="Send and settle one attempt"><rect x="210" y="140" width="180" height="90" rx="8"/><text x="300" y="172" text-anchor="middle">Send and settle one</text><text x="300" y="191" text-anchor="middle">attempt</text></g><g data-node="n5" aria-label="Return or try again"><rect x="10" y="140" width="180" height="90" rx="8"/><text x="100" y="172" text-anchor="middle">Return or try again</text></g><path class="arrow" style="marker-end:url(#arrow-steps)" d="M190,55 L210,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M390,55 L410,55"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M500,100 L500,140"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M410,185 L390,185"/><path class="arrow" style="marker-end:url(#arrow-steps)" d="M210,185 L190,185"/></svg></figure><div class="step" data-title="Normalize and identify the call" data-hot="n0"><p><code>generate()</code> creates parts, resolves task/job context, refreshes central config, and creates a runtime call. Code: <a href="../../src/tokenjuggler/client.py#L203">src/tokenjuggler/client.py:203</a></p><p><strong>Invented example state:</strong> <code>Request: demo / 32 output cap</code></p></div><div class="step" data-title="Build the route chain" data-hot="n1"><p><code>Router.generate()</code> considers the primary and its listed fallback models, then filters by required capabilities. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a></p><p><strong>Invented example state:</strong> <code>Candidates: primary, secondary</code></p></div><div class="step" data-title="Estimate the reservation" data-hot="n2"><p><code>estimate_input_tokens()</code> counts text and files. <code>reservation_cost()</code> reserves full output in strict mode or a bounded guess in estimate mode. Code: <a href="../../src/tokenjuggler/estimate.py#L135">src/tokenjuggler/estimate.py:135</a></p><p><strong>Invented example state:</strong> <code>Estimate: input=100, output=32</code></p></div><div class="step" data-title="Reserve a route" data-hot="n3"><p><code>Limiter.acquire()</code> selects and admits one route atomically in the backend. A full route returns a wait estimate. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L263">src/tokenjuggler/limiter/<strong>init</strong>.py:263</a></p><p><strong>Invented example state:</strong> <code>Hold: secondary admitted</code></p></div><div class="step" data-title="Send and settle one attempt" data-hot="n4"><p><code>Router._attempt()</code> invokes the adapter and records actual usage, or settles a classified failure. Code: <a href="../../src/tokenjuggler/router.py#L182">src/tokenjuggler/router.py:182</a></p><p><strong>Invented example state:</strong> <code>Actual: input=80, output=12</code></p></div><div class="step" data-title="Return or try again" data-hot="n5"><p>A successful response includes attempts and timings. If no route can proceed, the router waits within its remaining budget or raises. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a></p><p><strong>Invented example state:</strong> <code>Answer: Mars, two attempts</code></p></div></div></section>
+<section id="details"><h2>How the parts work</h2><h3 id="strategy-choices">Strategy choices</h3>
+<p><code>priority</code> tries routes in configured order. <code>round_robin</code> rotates the starting route with a shared counter.
+<code>weighted</code> produces a random priority order; higher weights tend to come earlier. Zero-weight routes remain last resorts.
+<code>least_used</code> selects the candidate with the lowest computed bucket score. It is not a provider-latency predictor.</p>
+<h3 id="reservations-and-token-estimates">Reservations and token estimates</h3>
+<p>Text and schema characters contribute to input estimates. PDFs use detected page objects or a size fallback.
+Images use a per-family estimate. WAV headers can supply duration; other audio uses byte size. Video uses byte size.
+<code>File.from_path()</code> reads bytes into memory. Redis receives accounting data, not file bytes or prompts.
+Strict mode reserves the output cap. Estimate mode reserves <code>min(cap, max(output_floor, ceil(input * output_ratio)))</code>.
+Actual input/output counts replace the estimate at settlement when a successful non-streaming response provides them.</p>
+<h3 id="failure-policy">Failure policy</h3>
+<p>A 429 starts a route cooldown, using a numeric Retry-After when available. Auth/access/unknown-model errors get a longer cooldown.
+Transient failures can move to another route. Same-route retries are off by default; enabling them limits total attempts per route with <code>max_attempts</code>.
+A bad request is raised immediately. Another credential cannot repair the same malformed request.
+When no candidate has room, the router checks later models in the chain before sleeping.
+The fallback list is the primary model's explicit list; <code>_chain()</code> does not recursively walk every fallback's own fallback list.</p>
+<h3 id="response-and-parsed-output">Response and parsed output</h3>
+<p><code>Response</code> contains text, served model, deployment, provider, usage, price-derived cost, latency, truncation, attempts, timings, parsed data, and raw provider response.
+Timings distinguish provider, failed attempts, queue wait, limiter, settlement, total, and calculated overhead.
+For a Pydantic schema class, valid complete JSON becomes <code>parsed</code>. A raw schema dictionary does not create a typed object.
+Truncated or invalid JSON can leave <code>parsed=None</code> without hiding the text.</p>
+<h3 id="synchronous-callers-and-typed-results">Synchronous callers and typed results</h3>
+<p><code>generate_sync(model, parts, **kwargs)</code> accepts the same generation options. It submits the coroutine to a shared background event loop and blocks for its result.
+Use the async API inside an async application so the calling event loop stays free. Keep client shutdown part of the application's lifecycle.
+The synchronous bridge is defined in <a href="../../src/tokenjuggler/client.py#L332">src/tokenjuggler/client.py:332</a>.</p>
+<p>This invented fragment uses the already configured <code>tj</code> client and asks for a typed result:</p>
+<pre><code class="language-python">from pydantic import BaseModel
+
+class Planet(BaseModel):
+    name: str
+
+result = await tj.generate(&quot;demo&quot;, &quot;Name one planet.&quot;, response_schema=Planet,
+                           max_output_tokens=64)
+if result.parsed is not None:
+    print(result.parsed.name)
+</code></pre>
+<p><code>File.from_bytes(data, filename, mime_type=...)</code> accepts application-owned bytes instead of reading a file path.
+<code>system</code>, <code>response_schema</code>, <code>max_output_tokens</code>, <code>thinking</code>, <code>temperature</code>, <code>job_id</code>, <code>task_id</code>, and <code>max_wait_seconds</code> are the public per-call options.</p></section>
+
+<section id="failures"><h2>When it fails</h2><div class="card" data-toggle><div data-state="Normal result"><p>An illustrative response serves <code>demo@secondary</code> after <code>demo@primary</code> returns a rate limit.
+<code>attempts</code> explains both tries. One user request can therefore create several request-limit charges and attempt records.</p></div><div data-state="Failure and edge cases"><p><code>NoCapableDeployment</code> means no route can carry the input. <code>AllRoutesFailed</code> means the usable attempts failed.
+<code>QuotaExceeded</code> means admission cannot fit the request, or the wait budget ended.
+The wait budget limits admission waits; it is not a strict wall-clock cap for all provider work and retries.
+Cancellation after sending keeps conservative estimated usage while releasing concurrency. It does not prove that the provider stopped generating.</p></div></div></section>
+<section id="code"><h2>Where to read the code</h2><p>Source learning doc: <a href="../03-routing-and-request-flow.agentk.md">03-routing-and-request-flow.agentk.md</a>.</p><ol>
+<li><strong>Normalize and identify the call.</strong> <code>generate()</code> creates parts, resolves task/job context, refreshes central config, and creates a runtime call. Code: <a href="../../src/tokenjuggler/client.py#L203">src/tokenjuggler/client.py:203</a>.</li>
+<li><strong>Build the route chain.</strong> <code>Router.generate()</code> considers the primary and its listed fallback models, then filters by required capabilities. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a>.</li>
+<li><strong>Estimate the reservation.</strong> <code>estimate_input_tokens()</code> counts text and files. <code>reservation_cost()</code> reserves full output in strict mode or a bounded guess in estimate mode. Code: <a href="../../src/tokenjuggler/estimate.py#L135">src/tokenjuggler/estimate.py:135</a>.</li>
+<li><strong>Reserve a route.</strong> <code>Limiter.acquire()</code> selects and admits one route atomically in the backend. A full route returns a wait estimate. Code: <a href="../../src/tokenjuggler/limiter/__init__.py#L263">src/tokenjuggler/limiter/<strong>init</strong>.py:263</a>.</li>
+<li><strong>Send and settle one attempt.</strong> <code>Router._attempt()</code> invokes the adapter and records actual usage, or settles a classified failure. Code: <a href="../../src/tokenjuggler/router.py#L182">src/tokenjuggler/router.py:182</a>.</li>
+<li><strong>Return or try again.</strong> A successful response includes attempts and timings. If no route can proceed, the router waits within its remaining budget or raises. Code: <a href="../../src/tokenjuggler/router.py#L94">src/tokenjuggler/router.py:94</a>.</li>
+</ol></section>
+<section id="quiz"><h2>Quiz</h2><p>Six questions: two easy, two medium, two hard. Choose an answer to reveal the explanation.</p><div id="quiz-list"></div><div id="score" aria-live="polite"><span>0 of 6 answered</span></div></section>
+</main><script type="application/json" id="quiz-data">[{"level": "easy", "q": "Why does routing reserve before calling a provider?", "options": ["To determine the exact final provider token count", "To check quota before the call can consume it", "To store the full prompt in the quota backend", "To make every provider response use one format"], "answer": 1, "why": "Admission prevents competing callers from spending the same room. Final usage arrives later. src/tokenjuggler/limiter/__init__.py:263"}, {"level": "easy", "q": "What does a unified call return?", "options": ["A new provider API credential for the next call", "A persistent queue job that must be polled later", "A separate Redis connection for every output token", "A response with content, usage, and routing details"], "answer": 3, "why": "Response carries text, deployment, attempts, usage, and timings. src/tokenjuggler/types.py:142"}, {"level": "medium", "q": "What can happen when the primary route is full?", "options": ["Another eligible route or fallback can serve it", "The provider must receive the request anyway", "The entire namespace must be cleared first", "The caller always gets an immediate timeout"], "answer": 0, "why": "The router explores its chain before waiting or rejecting. src/tokenjuggler/router.py:94"}, {"level": "medium", "q": "Why does a bad request stop failover?", "options": ["The bad request has consumed all fallback credentials", "The bad request forces every quota bucket to empty", "The same invalid input is unlikely to improve elsewhere", "The bad request changes the logical model namespace"], "answer": 2, "why": "BadRequest is raised rather than treated as a route-specific outage. src/tokenjuggler/router.py:182"}, {"level": "hard", "q": "Why can a cancelled call retain token charges?", "options": ["Cancellation always reports exact output usage", "Upstream work may continue after local cancellation", "Cancellation means the request was never transmitted", "Upstream work becomes free when a coroutine stops"], "answer": 1, "why": "Unknown usage requires conservative settlement; local cancellation is not proof of zero provider work. src/tokenjuggler/router.py:182"}, {"level": "hard", "q": "Why is max_wait_seconds not an end-to-end deadline?", "options": ["It governs only provider work and never quota waiting", "It forces every provider retry to complete in one second", "It gives all requests one global application deadline", "It governs quota waiting, while provider work has its own timeout"], "answer": 3, "why": "Router attempts and provider latency are separate from admission wait. src/tokenjuggler/router.py:94"}]</script>
+<script>
+(function () {
+  // Before / after toggles.
+  document.querySelectorAll("[data-toggle]").forEach(function (box) {
+    var states = Array.prototype.slice.call(box.querySelectorAll(":scope > [data-state]"));
+    if (!states.length) return;
+    var bar = document.createElement("div"); bar.className = "controls";
+    var buttons = states.map(function (state, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = state.getAttribute("data-state");
+      b.addEventListener("click", function () { show(i); }); bar.appendChild(b); return b;
+    });
+    box.insertBefore(bar, box.firstChild);
+    function show(i) {
+      states.forEach(function (s, j) { s.hidden = j !== i; buttons[j].setAttribute("aria-pressed", String(j === i)); });
+    }
+    show(0);
+  });
+
+  // Clickable diagrams: a [data-node] in the SVG shows <template data-info>
+  // with the same id in the card's .panel.
+  document.querySelectorAll("[data-explore]").forEach(function (box) {
+    var panel = box.querySelector(".panel"); if (!panel) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    function pick(node) {
+      nodes.forEach(function (n) { n.classList.toggle("on", n === node); });
+      var info = box.querySelector('template[data-info="' + node.getAttribute("data-node") + '"]');
+      panel.textContent = "";
+      if (info) panel.appendChild(info.content.cloneNode(true));
+    }
+    nodes.forEach(function (node) {
+      node.setAttribute("tabindex", "0"); node.setAttribute("role", "button");
+      node.addEventListener("click", function () { pick(node); });
+      node.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(node); } });
+    });
+  });
+
+  // Step-through. A step's data-hot lights those [data-node] parts of the
+  // card's diagram. Play walks through the steps by itself.
+  document.querySelectorAll("[data-stepper]").forEach(function (box) {
+    var steps = Array.prototype.slice.call(box.querySelectorAll(":scope > .step"));
+    if (!steps.length) return;
+    var nodes = Array.prototype.slice.call(box.querySelectorAll("[data-node]"));
+    var bar = document.createElement("div"); bar.className = "controls";
+    function button(text) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; bar.appendChild(b); return b; }
+    var prev = button("← Back"), next = button("Next →"), play = button("▶ Play");
+    var label = document.createElement("span"); label.className = "progress"; label.setAttribute("aria-live", "polite");
+    bar.appendChild(label);
+    box.insertBefore(bar, box.firstChild);
+    var at = 0, timer = null;
+    function show() {
+      steps.forEach(function (s, j) { s.classList.toggle("on", j === at); });
+      var hot = " " + (steps[at].getAttribute("data-hot") || "") + " ";
+      nodes.forEach(function (n) { n.classList.toggle("on", hot.indexOf(" " + n.getAttribute("data-node") + " ") >= 0); });
+      prev.disabled = at === 0; next.disabled = at === steps.length - 1;
+      label.textContent = "Step " + (at + 1) + " of " + steps.length + ": " + (steps[at].getAttribute("data-title") || "");
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; play.textContent = "▶ Play"; } }
+    prev.addEventListener("click", function () { stop(); if (at > 0) { at--; show(); } });
+    next.addEventListener("click", function () { stop(); if (at < steps.length - 1) { at++; show(); } });
+    play.addEventListener("click", function () {
+      if (timer) { stop(); return; }
+      if (at === steps.length - 1) at = 0;
+      play.textContent = "❚❚ Pause"; show();
+      timer = setInterval(function () { if (at < steps.length - 1) { at++; show(); } else { stop(); } }, 1800);
+    });
+    show();
+  });
+
+  // Quiz.
+  var data = [];
+  try { data = JSON.parse(document.getElementById("quiz-data").textContent); } catch (e) { data = []; }
+  var list = document.getElementById("quiz-list"), score = document.querySelector("#score span");
+  var answered = 0, right = 0, letters = "ABCD";
+  function update() { score.textContent = answered + " of " + data.length + " answered, " + right + " right"; }
+  data.forEach(function (item, n) {
+    var box = document.createElement("div"); box.className = "q";
+    var level = document.createElement("div"); level.className = "level " + item.level;
+    level.textContent = (n + 1) + " · " + item.level;
+    var ask = document.createElement("div"); ask.className = "ask"; ask.textContent = item.q;
+    var why = document.createElement("div"); why.className = "why";
+    box.appendChild(level); box.appendChild(ask);
+    var buttons = item.options.map(function (text, i) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "opt";
+      b.textContent = letters[i] + ". " + text;
+      b.addEventListener("click", function () {
+        if (box.classList.contains("done")) return;
+        box.classList.add("done"); answered++;
+        if (i === item.answer) right++;
+        b.classList.add(i === item.answer ? "right" : "wrong");
+        buttons[item.answer].classList.add("right");
+        why.textContent = (i === item.answer ? "Right. " : "Not quite: the answer is " + letters[item.answer] + ". ") + item.why;
+        update();
+      });
+      box.appendChild(b); return b;
+    });
+    box.appendChild(why); list.appendChild(box);
+  });
+  update();
+})();
+</script>
+</body></html>

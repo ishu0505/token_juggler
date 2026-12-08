@@ -1,0 +1,33 @@
+{
+  "timestamp_utc": "2026-10-06T09:11:49.389485+00:00",
+  "max_provider_requests": 2,
+  "output_cap_per_request": 16,
+  "automatic_retries": false,
+  "quota_backend": "fakeredis executing Redis Lua; live provider network",
+  "providers": {
+    "gemini": {
+      "credential_variable": "GOOGLE_AI_STUDIO_API_KEY",
+      "present": true,
+      "model": "gemini-3.1-flash-lite",
+      "checks": {
+        "tpm_blocks_without_api_call": true,
+        "paused_blocks_without_api_call": true
+      },
+      "normal": {
+        "text": "OK.",
+        "usage": {
+          "input_tokens": 5,
+          "output_tokens": 2,
+          "reasoning_tokens": 0,
+          "cached_input_tokens": 0
+        },
+        "truncated": false
+      },
+      "status": "failed",
+      "error": {
+        "type": "AssertionError",
+        "detail": "unexpected tiny response"
+      }
+    }
+  }
+}

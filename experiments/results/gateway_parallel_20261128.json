@@ -1,0 +1,970 @@
+{
+  "run_date": "2026-11-28",
+  "experiment": "parallel gateway pilot",
+  "host": "arm64 Docker Desktop",
+  "workload_seed": 215007,
+  "gateway_resources": {
+    "vcpu": 1,
+    "memory_limit_mib": 512
+  },
+  "mock": "Separate simulated streaming HTTP service per gateway",
+  "redis": "Independent Redis 7 instance for each gateway",
+  "steady_and_peak_load": {
+    "python": [
+      {
+        "phase": "hour_edge",
+        "offered": 25,
+        "input_tokens_offered": 2222,
+        "output_tokens_offered": 2334,
+        "status": {
+          "complete": 10,
+          "429:rph": 15
+        },
+        "ttfc_ms": {
+          "50": 96.2,
+          "95": 132.72,
+          "99": 132.72
+        },
+        "generator_delay_ms": {
+          "50": 2.29,
+          "95": 6.83,
+          "99": 6.98
+        }
+      },
+      {
+        "phase": "observed",
+        "offered": 10,
+        "input_tokens_offered": 35503,
+        "output_tokens_offered": 11831,
+        "status": {
+          "complete": 10
+        },
+        "ttfc_ms": {
+          "50": 98.49,
+          "95": 137.12,
+          "99": 137.12
+        },
+        "generator_delay_ms": {
+          "50": 2.41,
+          "95": 5.46,
+          "99": 5.46
+        }
+      },
+      {
+        "phase": "steady",
+        "offered": 3000,
+        "input_tokens_offered": 23981353,
+        "output_tokens_offered": 7140904,
+        "status": {
+          "complete": 3000
+        },
+        "ttfc_ms": {
+          "50": 79.1,
+          "95": 130.81,
+          "99": 535.77
+        },
+        "generator_delay_ms": {
+          "50": 1.01,
+          "95": 2.11,
+          "99": 2.6
+        }
+      },
+      {
+        "phase": "four_models",
+        "offered": 8000,
+        "input_tokens_offered": 63754015,
+        "output_tokens_offered": 19061954,
+        "status": {
+          "complete": 8000
+        },
+        "ttfc_ms": {
+          "50": 77.82,
+          "95": 130.19,
+          "99": 551.03
+        },
+        "generator_delay_ms": {
+          "50": 0.24,
+          "95": 1.62,
+          "99": 2.06
+        }
+      },
+      {
+        "phase": "burst",
+        "offered": 5000,
+        "input_tokens_offered": 4014468,
+        "output_tokens_offered": 1189860,
+        "status": {
+          "complete": 4998,
+          "429:rps": 2
+        },
+        "ttfc_ms": {
+          "50": 77.13,
+          "95": 130.15,
+          "99": 541.75
+        },
+        "generator_delay_ms": {
+          "50": 0,
+          "95": 1.87,
+          "99": 2.19
+        }
+      },
+      {
+        "phase": "overload",
+        "offered": 10000,
+        "input_tokens_offered": 3984139,
+        "output_tokens_offered": 1194915,
+        "status": {
+          "complete": 5772,
+          "429:rps": 4228
+        },
+        "ttfc_ms": {
+          "50": 82.18,
+          "95": 159.31,
+          "99": 532.16
+        },
+        "generator_delay_ms": {
+          "50": 0,
+          "95": 1.49,
+          "99": 2.73
+        }
+      },
+      {
+        "phase": "large_burst",
+        "offered": 4000,
+        "input_tokens_offered": 32144637,
+        "output_tokens_offered": 23805894,
+        "status": {
+          "complete": 2526,
+          "429:rps": 1,
+          "429:output": 1473
+        },
+        "ttfc_ms": {
+          "50": 76.95,
+          "95": 129.41,
+          "99": 534.48
+        },
+        "generator_delay_ms": {
+          "50": 0,
+          "95": 1.53,
+          "99": 1.88
+        }
+      },
+      {
+        "phase": "input_edge",
+        "offered": 800,
+        "input_tokens_offered": 101995838,
+        "output_tokens_offered": 79588,
+        "status": {
+          "complete": 397,
+          "429:input": 403
+        },
+        "ttfc_ms": {
+          "50": 82.03,
+          "95": 132.11,
+          "99": 529.04
+        },
+        "generator_delay_ms": {
+          "50": 1.65,
+          "95": 3.59,
+          "99": 4.28
+        }
+      },
+      {
+        "phase": "output_edge",
+        "offered": 800,
+        "input_tokens_offered": 163192,
+        "output_tokens_offered": 30243702,
+        "status": {
+          "complete": 394,
+          "429:output": 406
+        },
+        "ttfc_ms": {
+          "50": 78.95,
+          "95": 130.41,
+          "99": 531.5
+        },
+        "generator_delay_ms": {
+          "50": 1.12,
+          "95": 3.07,
+          "99": 4.38
+        }
+      },
+      {
+        "phase": "faults",
+        "offered": 1200,
+        "input_tokens_offered": 977661,
+        "output_tokens_offered": 475282,
+        "status": {
+          "complete": 984,
+          "503:mock unavailable": 93,
+          "client_cancel": 123
+        },
+        "ttfc_ms": {
+          "50": 76.22,
+          "95": 130.7,
+          "99": 519.89
+        },
+        "generator_delay_ms": {
+          "50": 1.03,
+          "95": 2.19,
+          "99": 2.47
+        }
+      },
+      {
+        "final_active_holds": 0
+      }
+    ],
+    "go": [
+      {
+        "phase": "hour_edge",
+        "offered": 25,
+        "input_tokens_offered": 2222,
+        "output_tokens_offered": 2334,
+        "status": {
+          "complete": 10,
+          "429:rph": 15
+        },
+        "ttfc_ms": {
+          "50": 94.4,
+          "95": 133.72,
+          "99": 133.72
+        },
+        "generator_delay_ms": {
+          "50": 2.73,
+          "95": 5.85,
+          "99": 6.36
+        }
+      },
+      {
+        "phase": "observed",
+        "offered": 10,
+        "input_tokens_offered": 35503,
+        "output_tokens_offered": 11831,
+        "status": {
+          "complete": 10
+        },
+        "ttfc_ms": {
+          "50": 93.9,
+          "95": 141.15,
+          "99": 141.15
+        },
+        "generator_delay_ms": {
+          "50": 3.62,
+          "95": 6.09,
+          "99": 6.09
+        }
+      },
+      {
+        "phase": "steady",
+        "offered": 3000,
+        "input_tokens_offered": 23981353,
+        "output_tokens_offered": 7140904,
+        "status": {
+          "complete": 3000
+        },
+        "ttfc_ms": {
+          "50": 78.91,
+          "95": 131.04,
+          "99": 537.28
+        },
+        "generator_delay_ms": {
+          "50": 0.91,
+          "95": 2.31,
+          "99": 2.85
+        }
+      },
+      {
+        "phase": "four_models",
+        "offered": 8000,
+        "input_tokens_offered": 63754015,
+        "output_tokens_offered": 19061954,
+        "status": {
+          "complete": 8000
+        },
+        "ttfc_ms": {
+          "50": 77.62,
+          "95": 129.88,
+          "99": 551.11
+        },
+        "generator_delay_ms": {
+          "50": 0.39,
+          "95": 1.69,
+          "99": 2.12
+        }
+      },
+      {
+        "phase": "burst",
+        "offered": 5000,
+        "input_tokens_offered": 4014468,
+        "output_tokens_offered": 1189860,
+        "status": {
+          "complete": 4998,
+          "429:rps": 2
+        },
+        "ttfc_ms": {
+          "50": 77.04,
+          "95": 129.93,
+          "99": 545.34
+        },
+        "generator_delay_ms": {
+          "50": 0.02,
+          "95": 1.86,
+          "99": 2.26
+        }
+      },
+      {
+        "phase": "overload",
+        "offered": 10000,
+        "input_tokens_offered": 3984139,
+        "output_tokens_offered": 1194915,
+        "status": {
+          "complete": 5739,
+          "429:rps": 4261
+        },
+        "ttfc_ms": {
+          "50": 76.77,
+          "95": 129.11,
+          "99": 528.7
+        },
+        "generator_delay_ms": {
+          "50": 0,
+          "95": 1.59,
+          "99": 2.16
+        }
+      },
+      {
+        "phase": "large_burst",
+        "offered": 4000,
+        "input_tokens_offered": 32144637,
+        "output_tokens_offered": 23805894,
+        "status": {
+          "complete": 2526,
+          "429:rps": 1,
+          "429:output": 1473
+        },
+        "ttfc_ms": {
+          "50": 76.54,
+          "95": 128.7,
+          "99": 533.23
+        },
+        "generator_delay_ms": {
+          "50": 0.04,
+          "95": 1.42,
+          "99": 2.25
+        }
+      },
+      {
+        "phase": "input_edge",
+        "offered": 800,
+        "input_tokens_offered": 101995838,
+        "output_tokens_offered": 79588,
+        "status": {
+          "complete": 397,
+          "429:input": 403
+        },
+        "ttfc_ms": {
+          "50": 81.04,
+          "95": 131.74,
+          "99": 530.22
+        },
+        "generator_delay_ms": {
+          "50": 1.72,
+          "95": 3.89,
+          "99": 5.28
+        }
+      },
+      {
+        "phase": "output_edge",
+        "offered": 800,
+        "input_tokens_offered": 163192,
+        "output_tokens_offered": 30243702,
+        "status": {
+          "complete": 394,
+          "429:output": 406
+        },
+        "ttfc_ms": {
+          "50": 78.9,
+          "95": 131.32,
+          "99": 527.53
+        },
+        "generator_delay_ms": {
+          "50": 1.28,
+          "95": 3.24,
+          "99": 4.51
+        }
+      },
+      {
+        "phase": "faults",
+        "offered": 1200,
+        "input_tokens_offered": 977661,
+        "output_tokens_offered": 475282,
+        "status": {
+          "complete": 984,
+          "503:mock unavailable": 93,
+          "client_cancel": 123
+        },
+        "ttfc_ms": {
+          "50": 76.07,
+          "95": 130.19,
+          "99": 521.3
+        },
+        "generator_delay_ms": {
+          "50": 0.96,
+          "95": 2.58,
+          "99": 3.0
+        }
+      },
+      {
+        "final_active_holds": 0
+      }
+    ],
+    "rust": [
+      {
+        "phase": "hour_edge",
+        "offered": 25,
+        "input_tokens_offered": 2222,
+        "output_tokens_offered": 2334,
+        "status": {
+          "complete": 10,
+          "429:rph": 15
+        },
+        "ttfc_ms": {
+          "50": 92.69,
+          "95": 131.6,
+          "99": 131.6
+        },
+        "generator_delay_ms": {
+          "50": 2.21,
+          "95": 5.05,
+          "99": 5.46
+        }
+      },
+      {
+        "phase": "observed",
+        "offered": 10,
+        "input_tokens_offered": 35503,
+        "output_tokens_offered": 11831,
+        "status": {
+          "complete": 10
+        },
+        "ttfc_ms": {
+          "50": 99.01,
+          "95": 142.52,
+          "99": 142.52
+        },
+        "generator_delay_ms": {
+          "50": 2.3,
+          "95": 6.52,
+          "99": 6.52
+        }
+      },
+      {
+        "phase": "steady",
+        "offered": 3000,
+        "input_tokens_offered": 23981353,
+        "output_tokens_offered": 7140904,
+        "status": {
+          "complete": 3000
+        },
+        "ttfc_ms": {
+          "50": 78.96,
+          "95": 130.9,
+          "99": 535.31
+        },
+        "generator_delay_ms": {
+          "50": 0.81,
+          "95": 2.23,
+          "99": 2.76
+        }
+      },
+      {
+        "phase": "four_models",
+        "offered": 8000,
+        "input_tokens_offered": 63754015,
+        "output_tokens_offered": 19061954,
+        "status": {
+          "complete": 8000
+        },
+        "ttfc_ms": {
+          "50": 77.47,
+          "95": 129.54,
+          "99": 550.48
+        },
+        "generator_delay_ms": {
+          "50": 0.15,
+          "95": 1.43,
+          "99": 1.92
+        }
+      },
+      {
+        "phase": "burst",
+        "offered": 5000,
+        "input_tokens_offered": 4014468,
+        "output_tokens_offered": 1189860,
+        "status": {
+          "complete": 4998,
+          "429:rps": 2
+        },
+        "ttfc_ms": {
+          "50": 76.85,
+          "95": 129.65,
+          "99": 541.36
+        },
+        "generator_delay_ms": {
+          "50": 0.1,
+          "95": 1.32,
+          "99": 2.22
+        }
+      },
+      {
+        "phase": "overload",
+        "offered": 10000,
+        "input_tokens_offered": 3984139,
+        "output_tokens_offered": 1194915,
+        "status": {
+          "complete": 5736,
+          "429:rps": 4264
+        },
+        "ttfc_ms": {
+          "50": 76.1,
+          "95": 128.23,
+          "99": 529.81
+        },
+        "generator_delay_ms": {
+          "50": 0,
+          "95": 1.54,
+          "99": 2.27
+        }
+      },
+      {
+        "phase": "large_burst",
+        "offered": 4000,
+        "input_tokens_offered": 32144637,
+        "output_tokens_offered": 23805894,
+        "status": {
+          "complete": 2526,
+          "429:rps": 2,
+          "429:output": 1472
+        },
+        "ttfc_ms": {
+          "50": 76.91,
+          "95": 129.27,
+          "99": 534.86
+        },
+        "generator_delay_ms": {
+          "50": 0,
+          "95": 1.32,
+          "99": 2.11
+        }
+      },
+      {
+        "phase": "input_edge",
+        "offered": 800,
+        "input_tokens_offered": 101995838,
+        "output_tokens_offered": 79588,
+        "status": {
+          "complete": 397,
+          "429:input": 403
+        },
+        "ttfc_ms": {
+          "50": 80.49,
+          "95": 132.22,
+          "99": 532.82
+        },
+        "generator_delay_ms": {
+          "50": 1.54,
+          "95": 3.15,
+          "99": 4.28
+        }
+      },
+      {
+        "phase": "output_edge",
+        "offered": 800,
+        "input_tokens_offered": 163192,
+        "output_tokens_offered": 30243702,
+        "status": {
+          "complete": 394,
+          "429:output": 406
+        },
+        "ttfc_ms": {
+          "50": 78.31,
+          "95": 130.29,
+          "99": 527.63
+        },
+        "generator_delay_ms": {
+          "50": 1.12,
+          "95": 3.26,
+          "99": 4.49
+        }
+      },
+      {
+        "phase": "faults",
+        "offered": 1200,
+        "input_tokens_offered": 977661,
+        "output_tokens_offered": 475282,
+        "status": {
+          "complete": 984,
+          "503:mock unavailable": 93,
+          "client_cancel": 123
+        },
+        "ttfc_ms": {
+          "50": 75.99,
+          "95": 130.16,
+          "99": 517.52
+        },
+        "generator_delay_ms": {
+          "50": 0.91,
+          "95": 2.47,
+          "99": 3.09
+        }
+      },
+      {
+        "final_active_holds": 0
+      }
+    ]
+  },
+  "fault_injection": {
+    "redis_pause_ms": 4500,
+    "gateway_killed_and_restarted": true,
+    "lanes": {
+      "python": [
+        {
+          "phase": "recovery",
+          "offered": 2000,
+          "input_tokens_offered": 1600183,
+          "output_tokens_offered": 787732,
+          "status": {
+            "complete": 1915,
+            "503:redis": 19,
+            "ClientPayloadError": 12,
+            "ClientOSError": 1,
+            "ClientConnectorError": 41,
+            "ClientConnectorDNSError": 12
+          },
+          "ttfc_ms": {
+            "50": 97.63,
+            "95": 3549.81,
+            "99": 4295.5
+          },
+          "generator_delay_ms": {
+            "50": 1.42,
+            "95": 3.25,
+            "99": 4.43
+          }
+        },
+        {
+          "final_active_holds": 22
+        }
+      ],
+      "go": [
+        {
+          "phase": "recovery",
+          "offered": 2000,
+          "input_tokens_offered": 1600183,
+          "output_tokens_offered": 787732,
+          "status": {
+            "complete": 1625,
+            "503:redis": 351,
+            "ClientPayloadError": 4,
+            "ServerDisconnectedError": 9,
+            "ClientOSError": 1,
+            "ClientConnectorError": 6,
+            "ClientConnectorDNSError": 4
+          },
+          "ttfc_ms": {
+            "50": 82.36,
+            "95": 543.31,
+            "99": 1074.18
+          },
+          "generator_delay_ms": {
+            "50": 1.47,
+            "95": 3.48,
+            "99": 4.45
+          }
+        },
+        {
+          "final_active_holds": 24
+        }
+      ],
+      "rust": [
+        {
+          "phase": "recovery",
+          "offered": 2000,
+          "input_tokens_offered": 1600183,
+          "output_tokens_offered": 787732,
+          "status": {
+            "complete": 1620,
+            "503:redis": 353,
+            "ClientPayloadError": 13,
+            "ClientOSError": 1,
+            "ClientConnectorError": 7,
+            "ClientConnectorDNSError": 6
+          },
+          "ttfc_ms": {
+            "50": 82.43,
+            "95": 543.22,
+            "99": 1069.71
+          },
+          "generator_delay_ms": {
+            "50": 1.54,
+            "95": 3.23,
+            "99": 3.94
+          }
+        },
+        {
+          "final_active_holds": 366
+        }
+      ]
+    },
+    "verification_after_lease_expiry": [
+      {
+        "lang": "python",
+        "post_restart_stream_completed": true,
+        "unexpired_or_stale_holds_after_probe": 0
+      },
+      {
+        "lang": "go",
+        "post_restart_stream_completed": true,
+        "unexpired_or_stale_holds_after_probe": 0
+      },
+      {
+        "lang": "rust",
+        "post_restart_stream_completed": true,
+        "unexpired_or_stale_holds_after_probe": 0
+      }
+    ]
+  },
+  "cgroup_snapshots": {
+    "after_smoke": {
+      "python": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 30720000,
+        "memory_peak_bytes": 32583680,
+        "cgroup_counters": {
+          "usage_usec": 287207,
+          "user_usec": 209882,
+          "system_usec": 77325,
+          "nice_usec": 0,
+          "nr_periods": 18,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      },
+      "go": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 5951488,
+        "memory_peak_bytes": 7131136,
+        "cgroup_counters": {
+          "usage_usec": 39932,
+          "user_usec": 21502,
+          "system_usec": 18430,
+          "nice_usec": 0,
+          "nr_periods": 16,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      },
+      "rust": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 4669440,
+        "memory_peak_bytes": 6021120,
+        "cgroup_counters": {
+          "usage_usec": 41564,
+          "user_usec": 15206,
+          "system_usec": 26358,
+          "nice_usec": 0,
+          "nr_periods": 13,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      }
+    },
+    "after_peak_load": {
+      "python": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 146243584,
+        "memory_peak_bytes": 168689664,
+        "cgroup_counters": {
+          "usage_usec": 19343948,
+          "user_usec": 14887483,
+          "system_usec": 4456465,
+          "nice_usec": 0,
+          "nr_periods": 952,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      },
+      "go": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 65302528,
+        "memory_peak_bytes": 81063936,
+        "cgroup_counters": {
+          "usage_usec": 17603086,
+          "user_usec": 9457770,
+          "system_usec": 8145316,
+          "nice_usec": 0,
+          "nr_periods": 942,
+          "nr_throttled": 0,
+          "throttled_usec": 6025,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      },
+      "rust": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 25686016,
+        "memory_peak_bytes": 89714688,
+        "cgroup_counters": {
+          "usage_usec": 7866659,
+          "user_usec": 3771477,
+          "system_usec": 4095182,
+          "nice_usec": 0,
+          "nr_periods": 936,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      }
+    },
+    "after_restart": {
+      "python": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 30760960,
+        "memory_peak_bytes": 32337920,
+        "cgroup_counters": {
+          "usage_usec": 1435968,
+          "user_usec": 1064078,
+          "system_usec": 371890,
+          "nice_usec": 0,
+          "nr_periods": 106,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      },
+      "go": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 14458880,
+        "memory_peak_bytes": 16052224,
+        "cgroup_counters": {
+          "usage_usec": 841387,
+          "user_usec": 451254,
+          "system_usec": 390133,
+          "nice_usec": 0,
+          "nr_periods": 106,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      },
+      "rust": {
+        "cpu_max": "100000 100000",
+        "memory_limit_bytes": 536870912,
+        "memory_current_bytes": 3256320,
+        "memory_peak_bytes": 5771264,
+        "cgroup_counters": {
+          "usage_usec": 521818,
+          "user_usec": 282958,
+          "system_usec": 238860,
+          "nice_usec": 0,
+          "nr_periods": 108,
+          "nr_throttled": 0,
+          "throttled_usec": 0,
+          "nr_bursts": 0,
+          "burst_usec": 0,
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "oom_killed": false,
+        "running": true
+      }
+    }
+  }
+}
