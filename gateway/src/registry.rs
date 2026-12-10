@@ -246,6 +246,18 @@ fn env_value(
     let Some(var_name) = var else {
         return Err(format!("{} account needs `{field_name}` set", provider.as_str()));
     };
+    if var_name.starts_with("ssm://") {
+        if let Some(raw_map) = env.get("TOKENJUGGLER_SSM_MAP_JSON") {
+            let parsed: BTreeMap<String, String> = serde_json::from_str(raw_map)
+                .map_err(|e| format!("invalid TOKENJUGGLER_SSM_MAP_JSON: {e}"))?;
+            if let Some(val) = parsed.get(var_name).filter(|v| !v.is_empty()) {
+                return Ok(val.clone());
+            }
+        }
+        return Err(format!(
+            "SSM reference {var_name} requires TOKENJUGGLER_SSM_MAP_JSON or injecting the parameter as an env var"
+        ));
+    }
     match env.get(var_name) {
         Some(val) if !val.is_empty() => Ok(val.clone()),
         _ => Err(format!("env var {var_name} is not set")),
@@ -287,6 +299,15 @@ fn resolve_endpoint(
     if let Some(custom) = &account.base_url {
         return Ok((credentials, Some(custom.trim_end_matches('/').to_string())));
     }
+    if account.base_url_env.is_some() {
+        let resolved = env_value(
+            account.base_url_env.as_deref(),
+            "base_url_env",
+            account.provider,
+            env,
+        )?;
+        return Ok((credentials, Some(resolved.trim_end_matches('/').to_string())));
+    }
 
     let base_url = match account.provider {
         Provider::Openai => Some("https://api.openai.com/v1".to_string()),
@@ -309,4 +330,62 @@ fn resolve_endpoint(
         Provider::Bedrock | Provider::Vertex => None,
     };
     Ok((credentials, base_url))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::parse_config;
+
+    #[test]
+    fn resolves_base_url_env_and_ssm_map() {
+        let yaml = r#"
+namespace: gw-ssm
+accounts:
+  oa:
+    provider: openai
+    api_key_env: ssm:///prod/openai-key
+    base_url_env: ssm:///prod/openai-url
+models:
+  gpt-test:
+    family: gpt
+    deployments:
+      - account: oa
+        model_id: gpt-4o-mini
+        limits: { rpm: 10 }
+"#;
+        let cfg = parse_config(yaml).expect("valid config");
+        let mut env = BTreeMap::new();
+        env.insert(
+            "TOKENJUGGLER_SSM_MAP_JSON".to_string(),
+            r#"{"ssm:///prod/openai-key":"sk-gw","ssm:///prod/openai-url":"https://gw.example/v1/"}"#
+                .to_string(),
+        );
+        let reg = Registry::new(cfg, &env);
+        let dep = reg.deployments.get("gpt-test@oa").expect("routable");
+        assert_eq!(dep.credentials.api_key.as_deref(), Some("sk-gw"));
+        assert_eq!(dep.base_url.as_deref(), Some("https://gw.example/v1"));
+    }
+
+    #[test]
+    fn rejects_both_base_url_and_base_url_env() {
+        let yaml = r#"
+namespace: gw-bad
+accounts:
+  oa:
+    provider: openai
+    api_key_env: OPENAI_API_KEY
+    base_url: https://a.example/v1
+    base_url_env: OPENAI_BASE_URL
+models:
+  gpt-test:
+    family: gpt
+    deployments:
+      - account: oa
+        model_id: gpt-4o-mini
+        limits: { rpm: 10 }
+"#;
+        let err = parse_config(yaml).unwrap_err();
+        assert!(err.0.contains("not both"), "unexpected err: {}", err.0);
+    }
 }

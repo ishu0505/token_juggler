@@ -13,6 +13,7 @@ import importlib.util
 import os
 from dataclasses import dataclass, field
 
+from tokenjuggler.secrets import SecretResolver, is_ssm_ref
 from tokenjuggler.settings import (
     AccountConfig,
     Config,
@@ -125,9 +126,16 @@ class Model:
 
 
 class Registry:
-    def __init__(self, config: Config, *, environ: dict[str, str] | None = None):
+    def __init__(
+        self,
+        config: Config,
+        *,
+        environ: dict[str, str] | None = None,
+        secret_resolver: SecretResolver | None = None,
+    ):
         self.config = config
         self._env = os.environ if environ is None else environ
+        self._secrets = secret_resolver or SecretResolver(self._env)
         self.models: dict[str, Model] = {}
         self.deployments: dict[str, Deployment] = {}
         # deployment id -> why it isn't routable.
@@ -224,9 +232,13 @@ class Registry:
     def _env_value(self, var: str | None, what: str, account: AccountConfig) -> str:
         if not var:
             raise CredentialsMissing(f"{account.provider} account needs `{what}` set")
-        value = self._env.get(var)
+        try:
+            value = self._secrets.resolve(var)
+        except (ValueError, RuntimeError) as exc:
+            raise CredentialsMissing(f"failed to resolve {what} ({var}): {exc}") from exc
         if not value:
-            raise CredentialsMissing(f"env var {var} is not set")
+            kind = "SSM parameter" if is_ssm_ref(var) else "env var"
+            raise CredentialsMissing(f"{kind} {var} is not set")
         return value
 
     def _credentials(self, account: AccountConfig) -> Credentials:
@@ -242,9 +254,15 @@ class Registry:
                 if account.credentials_json_env:
                     import json
 
-                    info = json.loads(
-                        self._env_value(account.credentials_json_env, "credentials_json_env", account)
+                    raw_info = self._env_value(
+                        account.credentials_json_env, "credentials_json_env", account,
                     )
+                    try:
+                        info = json.loads(raw_info)
+                    except json.JSONDecodeError as exc:
+                        raise CredentialsMissing("Vertex credentials must be a JSON object") from exc
+                    if not isinstance(info, dict):
+                        raise CredentialsMissing("Vertex credentials must be a JSON object")
                 if account.project_env:
                     project = self._env_value(account.project_env, "project_env", account)
                 elif info and info.get("project_id"):
@@ -260,6 +278,8 @@ class Registry:
     def _base_url(self, account: AccountConfig, api: WireApi) -> str | None:
         if account.base_url:
             return account.base_url.rstrip("/")
+        if account.base_url_env is not None:
+            return self._env_value(account.base_url_env, "base_url_env", account).rstrip("/")
         match account.provider:
             case Provider.OPENAI:
                 return "https://api.openai.com/v1"

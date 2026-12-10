@@ -347,6 +347,7 @@ pub struct AccountConfig {
     pub credentials_json_env: Option<String>,
     pub location: Option<String>,
     pub base_url: Option<String>,
+    pub base_url_env: Option<String>,
     pub limits: Option<Limits>,
 }
 
@@ -679,6 +680,13 @@ impl Config {
     }
 
     fn validate_model_references(&self) -> Result<(), ConfigError> {
+        for (acc_name, acc) in &self.accounts {
+            if acc.base_url.is_some() && acc.base_url_env.is_some() {
+                return Err(ConfigError(format!(
+                    "account {acc_name:?}: set either base_url or base_url_env, not both"
+                )));
+            }
+        }
         for (name, model) in &self.models {
             if let Some(price) = &model.price {
                 price.validate(&format!("model {name:?}"))?;

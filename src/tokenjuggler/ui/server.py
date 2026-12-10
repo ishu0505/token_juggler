@@ -9,12 +9,13 @@ by the library's own config schema, so the UI can't produce a file the library
 would reject. It binds to 127.0.0.1 by default: it can write the config file
 and publish to Redis, and has no login of its own.
 
-Secrets are never shown: for each env var an account names, the UI only says
-whether it is set in the environment the UI was started in.
+The UI reports whether a credential or endpoint reference resolves without
+displaying the resolved value.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -32,6 +33,7 @@ from pydantic import BaseModel, ValidationError
 from tokenjuggler.central import CentralConfig, ConfigError
 from tokenjuggler.limiter import RedisBackend
 from tokenjuggler.registry import Registry
+from tokenjuggler.secrets import SecretResolver, is_ssm_ref
 from tokenjuggler.settings import (
     LIMIT_KINDS,
     Config,
@@ -48,14 +50,17 @@ from tokenjuggler.types import Capability
 
 # Which account fields each provider uses, and the env var names we suggest.
 PROVIDER_FIELDS: dict[str, dict[str, str]] = {
-    "openai": {"api_key_env": "OPENAI_API_KEY", "base_url": ""},
-    "databricks": {"host_env": "DATABRICKS_HOST", "token_env": "DATABRICKS_TOKEN", "base_url": ""},
-    "bedrock": {"api_key_env": "BEDROCK_API_KEY", "region": "us-east-1", "base_url": ""},
-    "google_ai_studio": {"api_key_env": "GOOGLE_AI_STUDIO_API_KEY", "base_url": ""},
-    "vertex": {"project_env": "VERTEX_PROJECT_ID", "credentials_json_env": "", "location": "global"},
-    "anthropic": {"api_key_env": "ANTHROPIC_API_KEY", "base_url": ""},
+    "openai": {"api_key_env": "OPENAI_API_KEY", "base_url": "", "base_url_env": ""},
+    "databricks": {"host_env": "DATABRICKS_HOST", "token_env": "DATABRICKS_TOKEN", "base_url": "", "base_url_env": ""},
+    "bedrock": {"api_key_env": "BEDROCK_API_KEY", "region": "us-east-1", "base_url": "", "base_url_env": ""},
+    "google_ai_studio": {"api_key_env": "GOOGLE_AI_STUDIO_API_KEY", "base_url": "", "base_url_env": ""},
+    "vertex": {
+        "project_env": "VERTEX_PROJECT_ID", "credentials_json_env": "", "location": "global",
+        "base_url": "", "base_url_env": "",
+    },
+    "anthropic": {"api_key_env": "ANTHROPIC_API_KEY", "base_url": "", "base_url_env": ""},
 }
-ENV_FIELDS = ("api_key_env", "host_env", "token_env", "project_env", "credentials_json_env")
+ENV_FIELDS = ("api_key_env", "host_env", "token_env", "project_env", "credentials_json_env", "base_url_env")
 
 
 # The guides, in reading order: (file, title shown in the UI).
@@ -100,6 +105,16 @@ def to_yaml(raw: dict) -> str:
     return yaml.safe_dump(raw, sort_keys=False, allow_unicode=True, width=100)
 
 
+def _ref_status(var: str, resolver: SecretResolver) -> dict[str, Any]:
+    if not is_ssm_ref(var):
+        return {"var": var, "set": bool(resolver.resolve(var))}
+    try:
+        resolved = bool(resolver.resolve(var))
+    except (ValueError, RuntimeError):
+        resolved = False
+    return {"var": var, "kind": "ssm", "set": resolved}
+
+
 def analyze(raw: dict, environ: dict[str, str] | None = None) -> dict:
     """Validate a config dict and describe what it would do."""
     environ = os.environ if environ is None else environ
@@ -116,7 +131,8 @@ def analyze(raw: dict, environ: dict[str, str] | None = None) -> dict:
         return out
 
     logging.getLogger("tokenjuggler.registry").disabled = True  # the UI shows it instead
-    registry = Registry(config, environ=environ)
+    resolver = SecretResolver(environ)
+    registry = Registry(config, secret_resolver=resolver)
     out["ok"] = True
     out["errors"] = []
     out["routable"] = [
@@ -126,7 +142,7 @@ def analyze(raw: dict, environ: dict[str, str] | None = None) -> dict:
     ]
     out["unavailable"] = registry.unavailable
     out["env"] = {
-        name: {field: {"var": var, "set": bool(environ.get(var))}
+        name: {field: _ref_status(var, resolver)
                for field in ENV_FIELDS if (var := getattr(acct, field))}
         for name, acct in config.accounts.items()
     }
@@ -285,11 +301,11 @@ def create_app(
         return {"yaml": text, "raw": parse_yaml(text)}
 
     @app.post("/api/analyze")
-    async def analyze_raw(body: RawBody) -> dict:
+    def analyze_raw(body: RawBody) -> dict:
         return analyze(body.raw, environ)
 
     @app.post("/api/parse")
-    async def parse(body: YamlBody) -> dict:
+    def parse(body: YamlBody) -> dict:
         raw = parse_yaml(body.yaml)
         return {"raw": raw, **analyze(raw, environ)}
 
@@ -297,7 +313,7 @@ def create_app(
     async def save(body: SaveBody) -> dict:
         if path is None:
             raise HTTPException(400, "no config file was given to `tokenjuggler ui`; use --config")
-        result = analyze(parse_yaml(body.yaml), environ)
+        result = await asyncio.to_thread(analyze, parse_yaml(body.yaml), environ)
         if not result["ok"]:
             raise HTTPException(422, "the config has errors; fix them before saving")
         backup = None

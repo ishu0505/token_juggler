@@ -90,9 +90,10 @@ def openai_setup(recorder):
     )
     dep = registry.deployments["m@a"]
     adapter = openai_responses.OpenAIResponsesAdapter(timeout_seconds=5)
-    adapter._clients[dep.id] = openai_responses.build_client(
+    client = openai_responses.build_client(
         dep, 5, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(recorder))
     )
+    adapter.client = lambda deployment: client
     return adapter, dep
 
 
@@ -166,9 +167,10 @@ def anthropic_setup(recorder, model_id="claude-opus-5-5", provider="databricks")
     registry = registry_for(accounts, "claude", {"a": (model_id, {})})
     dep = registry.deployments["m@a"]
     adapter = anthropic_messages.AnthropicMessagesAdapter(timeout_seconds=5)
-    adapter._clients[dep.id] = anthropic_messages.build_client(
+    client = anthropic_messages.build_client(
         dep, 5, http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(recorder))
     )
+    adapter.client = lambda deployment: client
     return adapter, dep
 
 
@@ -231,9 +233,10 @@ def genai_setup(recorder, provider, model_id):
     registry = registry_for(accounts, "gemini", {"a": (model_id, {})})
     dep = registry.deployments["m@a"]
     adapter = genai.GenAIAdapter(timeout_seconds=5)
-    adapter._clients[dep.id] = genai.build_client(
+    client = genai.build_client(
         dep, 5, {"httpx_async_client": httpx.AsyncClient(transport=httpx.MockTransport(recorder))}
     )
+    adapter.client = lambda deployment: client
     return adapter, dep
 
 
