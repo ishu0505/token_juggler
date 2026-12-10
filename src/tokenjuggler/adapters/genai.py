@@ -65,6 +65,8 @@ def _new_client(dep: Deployment, options: dict):
     from google import genai
     from google.genai import types
 
+    if dep.base_url:
+        options["base_url"] = dep.base_url
     if dep.provider is Provider.VERTEX:
         return genai.Client(
             vertexai=True,
@@ -76,11 +78,8 @@ def _new_client(dep: Deployment, options: dict):
     if dep.provider is Provider.DATABRICKS:
         # The gateway authenticates with a bearer header; the SDK still insists
         # on an api_key, so it gets a placeholder.
-        options["base_url"] = dep.base_url
         options["headers"] = {"Authorization": f"Bearer {dep.credentials.bearer_token}"}
         return genai.Client(api_key="databricks", http_options=types.HttpOptions(**options))
-    if dep.base_url:
-        options["base_url"] = dep.base_url
     return genai.Client(api_key=dep.credentials.api_key, http_options=types.HttpOptions(**options))
 
 
@@ -101,12 +100,13 @@ def vertex_credentials(dep: Deployment):
 class GenAIAdapter:
     def __init__(self, *, timeout_seconds: float):
         self._timeout = timeout_seconds
-        self._clients: dict[str, Any] = {}
+        self._clients: dict[int, tuple[Deployment, Any]] = {}
 
     def client(self, dep: Deployment) -> Any:
-        if dep.id not in self._clients:
-            self._clients[dep.id] = build_client(dep, self._timeout)
-        return self._clients[dep.id]
+        deployment_key = id(dep)
+        if deployment_key not in self._clients:
+            self._clients[deployment_key] = (dep, build_client(dep, self._timeout))
+        return self._clients[deployment_key][1]
 
     async def call(self, dep: Deployment, request: Request) -> AdapterResult:
         client = self.client(dep)
@@ -124,7 +124,7 @@ class GenAIAdapter:
             raise classify(error, dep) from error
 
     async def close(self) -> None:
-        for client in self._clients.values():
+        for _, client in self._clients.values():
             await client.aio.aclose()
         self._clients.clear()
 

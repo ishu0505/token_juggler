@@ -308,9 +308,11 @@ function accounts() {
         for (const [f, sug] of Object.entries(S.meta.provider_fields[v] || {})) if (sug && !a[f]) a[f] = sug; changed(true); } })));
     for (const [f, sug] of Object.entries(fieldsFor)) {
       const status = env[f];
+      const source = status?.kind === "ssm" ? "SSM" : "env";
       row.append(field(f, text(a, f, { placeholder: sug || "", cls: "mono" }),
-        status ? el("span", { class: "chip " + (status.set ? "ok" : "bad") }, status.set ? "set in env" : "not set in env") :
-        f.endsWith("_env") ? "name of an environment variable" : null, true));
+        status ? el("span", { class: "chip " + (status.set ? "ok" : "bad") },
+          status.set ? `resolved from ${source}` : `unavailable in ${source}`) :
+        f.endsWith("_env") ? "environment variable name or ssm:// reference" : null, true));
     }
     card.append(row);
     card.append(el("details", {}, el("summary", {}, "account-wide limits (optional)"),

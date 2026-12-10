@@ -36,7 +36,7 @@ from tokenjuggler.limiter import (
 from tokenjuggler.registry import Registry
 from tokenjuggler.router import OnCall, Router
 from tokenjuggler.runtime import Runtime, task_context
-from tokenjuggler.secrets import SecretResolver
+from tokenjuggler.secrets import SecretResolver, is_ssm_ref
 from tokenjuggler.settings import Config, load_config, parse_config
 from tokenjuggler.tracking import Tracker
 from tokenjuggler.types import Part, Request, Response, Text, ThinkingLevel
@@ -79,17 +79,23 @@ class TokenJuggler:
         self._streams: set[Any] = set()
         self._central: CentralConfig | None = None
         self.config_version: int | None = None
+        self._reload_lock = asyncio.Lock()
         self._refresh_task: asyncio.Task | None = None
         self._heartbeat_task: asyncio.Task | None = None
         self._apply_config(config)
         self.runtime = Runtime(self)
 
-    def _apply_config(self, config: Config, version: int | None = None) -> None:
-        """(Re)build everything that depends on the config. Swapped in whole,
-        so a call already in flight finishes on the config it started with."""
+    def _build_registry(self, config: Config) -> Registry:
         if self._secret_resolver is not None:
             self._secret_resolver.clear_cache()
-        registry = Registry(config, environ=self._environ, secret_resolver=self._secret_resolver)
+        return Registry(config, environ=self._environ, secret_resolver=self._secret_resolver)
+
+    def _apply_config(
+        self, config: Config, version: int | None = None, *, registry: Registry | None = None,
+    ) -> None:
+        """Swap configuration state while active requests retain their snapshots."""
+        if registry is None:
+            registry = self._build_registry(config)
         limiter = Limiter(registry, self.backend, project=self.project, config_version=version)
         tracker = Tracker(self.backend, config.namespace)
         router = Router(registry, limiter, self.adapters, tracker,
@@ -149,7 +155,10 @@ class TokenJuggler:
         config = parse_config(text)
         if config.namespace != namespace:
             raise ConfigError("central config belongs to a different namespace")
-        tj = cls(config, project=project, backend=backend, **kwargs)
+        if _uses_ssm(config):
+            tj = await asyncio.to_thread(cls, config, project=project, backend=backend, **kwargs)
+        else:
+            tj = cls(config, project=project, backend=backend, **kwargs)
         tj._central, tj.config_version = central, version
         tj.limiter.config_version = version
         await tj.runtime.heartbeat()
@@ -165,15 +174,19 @@ class TokenJuggler:
             return False
         if await self._central.version() == self.config_version:
             return False
-        fetched = await self._central.fetch()
-        if fetched is None:
-            return False
-        version, text = fetched
-        config = parse_config(text)
-        if config.namespace != self._central.namespace:
-            raise ConfigError(f"central config v{version} is for another namespace")
-        self._apply_config(config, version=version)
-        self.config_version = version
+        async with self._reload_lock:
+            fetched = await self._central.fetch()
+            if fetched is None or fetched[0] == self.config_version:
+                return False
+            version, text = fetched
+            config = parse_config(text)
+            if config.namespace != self._central.namespace:
+                raise ConfigError(f"central config v{version} is for another namespace")
+            registry = None
+            if _uses_ssm(config):
+                registry = await asyncio.to_thread(self._build_registry, config)
+            self._apply_config(config, version=version, registry=registry)
+            self.config_version = version
         await self.runtime.heartbeat()
         log.info("switched to central config v%d", version)
         return True
@@ -332,6 +345,14 @@ class TokenJuggler:
 
 _loop: asyncio.AbstractEventLoop | None = None
 _loop_lock = threading.Lock()
+
+
+def _uses_ssm(config: Config) -> bool:
+    return any(
+        field.endswith("_env") and isinstance(value, str) and is_ssm_ref(value)
+        for account in config.accounts.values()
+        for field, value in account.model_dump(exclude_none=True).items()
+    )
 
 
 def _run_sync(coro):

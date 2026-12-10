@@ -165,7 +165,7 @@ class AccountConfig(_Strict):
 
     @model_validator(mode="after")
     def _validate_base_url(self) -> AccountConfig:
-        if self.base_url and self.base_url_env:
+        if self.base_url is not None and self.base_url_env is not None:
             raise ValueError("set either base_url or base_url_env, not both")
         return self
 

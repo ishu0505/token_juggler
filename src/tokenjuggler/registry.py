@@ -272,7 +272,7 @@ class Registry:
     def _base_url(self, account: AccountConfig, api: WireApi) -> str | None:
         if account.base_url:
             return account.base_url.rstrip("/")
-        if account.base_url_env:
+        if account.base_url_env is not None:
             return self._env_value(account.base_url_env, "base_url_env", account).rstrip("/")
         match account.provider:
             case Provider.OPENAI:

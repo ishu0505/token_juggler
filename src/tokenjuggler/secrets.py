@@ -35,13 +35,21 @@ def parse_ssm_ref(ref: str) -> tuple[str | None, str]:
 
 def _fetch_ssm_parameter(region: str | None, name: str) -> str:
     try:
-        import boto3  # type: ignore[import-not-found]
+        import boto3
+        from botocore.config import Config
+        from botocore.exceptions import BotoCoreError, ClientError
     except ImportError as exc:
         raise RuntimeError(
             f"SSM reference for {name!r} requires boto3 (install boto3 to enable ssm:// resolution)"
         ) from exc
-    client = boto3.client("ssm", region_name=region) if region else boto3.client("ssm")
-    response = client.get_parameter(Name=name, WithDecryption=True)
+    try:
+        client = boto3.client(
+            "ssm", region_name=region,
+            config=Config(connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 2}),
+        )
+        response = client.get_parameter(Name=name, WithDecryption=True)
+    except (BotoCoreError, ClientError, OSError) as exc:
+        raise RuntimeError(f"SSM lookup failed ({type(exc).__name__})") from exc
     value = response.get("Parameter", {}).get("Value")
     if not value:
         raise RuntimeError(f"SSM parameter {name!r} returned an empty value")
@@ -69,12 +77,12 @@ class SecretResolver:
             return self._env.get(ref)
         now = time.monotonic()
         cached = self._cache.get(ref)
-        if cached is not None and (self._ttl_seconds <= 0 or now < cached[1]):
+        if cached is not None and now < cached[1]:
             return cached[0]
         region, name = parse_ssm_ref(ref)
         value = self._ssm_fetcher(region, name)
         if self._ttl_seconds > 0:
-            self._cache[ref] = (value, now + self._ttl_seconds)
+            self._cache[ref] = (value, time.monotonic() + self._ttl_seconds)
         return value
 
     def clear_cache(self) -> None:

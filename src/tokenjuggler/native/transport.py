@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 from tokenjuggler.estimate import estimate_body_input_tokens
 from tokenjuggler.limiter import ConfigChanged, Cost
-from tokenjuggler.registry import Deployment, Model
+from tokenjuggler.registry import Credentials, Deployment, Model
 from tokenjuggler.settings import Provider, WireApi
 from tokenjuggler.tracking import CallRecord, cost_usd
 from tokenjuggler.types import Usage
@@ -48,7 +48,7 @@ class RoutingCore:
     def __init__(self, tj, default_model: str | None):
         self.tj = tj
         self.default_model = default_model
-        self._vertex_creds: dict[str, Any] = {}  # account -> google credentials
+        self._vertex_creds: dict[str, tuple[Credentials, Any]] = {}
 
     # -- recognising a generation call -----------------------------------------
 
@@ -271,7 +271,8 @@ class RoutingCore:
             headers["authorization"] = f"Bearer {await self._vertex_token(dep)}"
             loc, project = dep.credentials.location, dep.credentials.project
             host = "aiplatform.googleapis.com" if loc == "global" else f"{loc}-aiplatform.googleapis.com"
-            return (f"https://{host}/v1beta1/projects/{project}/locations/{loc}"
+            base_url = dep.base_url or f"https://{host}"
+            return (f"{base_url}/v1beta1/projects/{project}/locations/{loc}"
                     f"/publishers/google/models/{mid}:{method}")
         headers["x-goog-api-key"] = dep.credentials.api_key
         return f"{dep.base_url or AI_STUDIO}/v1beta/models/{mid}:{method}"
@@ -284,12 +285,14 @@ class RoutingCore:
 
         from tokenjuggler.adapters.genai import VERTEX_SCOPES, vertex_credentials
 
-        if dep.account not in self._vertex_creds:
+        cached = self._vertex_creds.get(dep.account)
+        if cached is None or cached[0] != dep.credentials:
             creds = vertex_credentials(dep)
             if creds is None:
                 creds, _ = await asyncio.to_thread(google.auth.default, scopes=VERTEX_SCOPES)
-            self._vertex_creds[dep.account] = creds
-        creds = self._vertex_creds[dep.account]
+            self._vertex_creds[dep.account] = (dep.credentials, creds)
+        else:
+            creds = cached[1]
         if not creds.valid:
             await asyncio.to_thread(creds.refresh, google.auth.transport.requests.Request())
         return creds.token

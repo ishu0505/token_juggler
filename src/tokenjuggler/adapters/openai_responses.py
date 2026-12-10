@@ -38,12 +38,13 @@ def build_client(dep: Deployment, timeout_seconds: float, http_client: Any = Non
 class OpenAIResponsesAdapter:
     def __init__(self, *, timeout_seconds: float):
         self._timeout = timeout_seconds
-        self._clients: dict[str, Any] = {}
+        self._clients: dict[int, tuple[Deployment, Any]] = {}
 
     def client(self, dep: Deployment) -> Any:
-        if dep.id not in self._clients:
-            self._clients[dep.id] = build_client(dep, self._timeout)
-        return self._clients[dep.id]
+        deployment_key = id(dep)
+        if deployment_key not in self._clients:
+            self._clients[deployment_key] = (dep, build_client(dep, self._timeout))
+        return self._clients[deployment_key][1]
 
     async def call(self, dep: Deployment, request: Request) -> AdapterResult:
         kwargs = build_request(dep, request)
@@ -54,7 +55,7 @@ class OpenAIResponsesAdapter:
         return parse_response(response)
 
     async def close(self) -> None:
-        for client in self._clients.values():
+        for _, client in self._clients.values():
             await client.close()
         self._clients.clear()
 

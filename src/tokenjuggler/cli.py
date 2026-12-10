@@ -80,7 +80,6 @@ async def cmd_check(args) -> int:
                     "id": dep_id,
                     "api": dep.api.value,
                     "model_id": dep.model_id,
-                    "base_url": dep.base_url,
                     "limits": dep.limits.buckets(),
                     "max_concurrent": dep.limits.max_concurrent,
                 }
@@ -219,6 +218,7 @@ async def cmd_config(args) -> int:
             before = await central.version()
             version, config = await central.push(
                 text, by=args.by or getpass.getuser(), expected_version=args.expect_version,
+                force=args.force,
             )
             if version == before:
                 print(f"unchanged: namespace {namespace!r} is already on this config (v{version})")
@@ -393,6 +393,7 @@ def main(argv: list[str] | None = None) -> None:
     push = actions.add_parser("push", help="validate and publish a YAML file")
     push.add_argument("file")
     push.add_argument("--by", help="who is publishing (default: your username)")
+    push.add_argument("--force", action="store_true", help="publish a new version even if YAML is unchanged")
     push.add_argument("--expect-version", type=int,
                       help="refuse if the current version isn't this (guards concurrent edits)")
     actions.add_parser("show", help="current version metadata")

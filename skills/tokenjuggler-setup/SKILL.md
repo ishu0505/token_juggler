@@ -28,8 +28,8 @@ If `tokenjuggler` is not installed yet, install only the extras the project need
 - Account credentials & endpoints:
   - **Env vars (default, cloud-agnostic):** set `api_key_env`, `token_env`, `host_env`, `base_url_env` (never hardcode secret values in YAML).
   - **AWS SSM Parameter Store (optional):** any `*_env` field (including `base_url_env`) accepts `ssm:///path/to/param` or `ssm://<region>/path/to/param`.
-    - Python resolves `ssm://` via `boto3` with TTL caching (cleared automatically on central config reload).
-    - Rust `tokenjuggler-gateway` reads env vars injected by ECS/EKS (recommended) or a preloaded `TOKENJUGGLER_SSM_MAP_JSON` mapping `ssm://...` to values.
+    - Python resolves `ssm://` via `boto3` while building each registry. After updating a parameter, use `tokenjuggler config push tokenjuggler.yaml --force` to make centrally connected Python clients rebuild their registries and pick up the new value without restarting.
+    - Rust `tokenjuggler-gateway` reads env vars injected by ECS/EKS or a preloaded `TOKENJUGGLER_SSM_MAP_JSON` mapping `ssm://...` to values. Restart the gateway after updating its injected environment.
   - Never set both `base_url` and `base_url_env` on the same account.
 
 ## 3. Validate with machine-readable JSON
@@ -61,8 +61,8 @@ tokenjuggler projects --json
   tj = TokenJuggler.from_config("tokenjuggler.yaml", project="my-app")
   # or central: tj = await TokenJuggler.connect(os.environ["REDIS_URL"], project="my-app")
   ```
-- **Python native SDKs (zero prompt rewrite):** `tj.openai()`, `tj.anthropic()`, `tj.google()`.
-- **Rust HTTP gateway (`tokenjuggler-gateway`):** point the caller SDK's `base_url` at the gateway URL and send the caller key in `Authorization: Bearer <key>` (mapped server-side in `TOKENJUGGLER_GATEWAY_KEYS_JSON` to `(project, environment, profile)`).
+- **Python native SDKs (zero prompt rewrite):** `tj.openai()`, `tj.anthropic()`, `tj.genai()`.
+- **Rust HTTP gateway (`tokenjuggler-gateway`):** point the caller SDK's `base_url` at the gateway URL and send the caller key in `Authorization: Bearer <key>` (mapped server-side in `TOKENJUGGLER_GATEWAY_KEYS_JSON` to a caller identity).
 
 ## Installing this skill in an agent
 
