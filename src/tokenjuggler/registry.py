@@ -254,9 +254,15 @@ class Registry:
                 if account.credentials_json_env:
                     import json
 
-                    info = json.loads(
-                        self._env_value(account.credentials_json_env, "credentials_json_env", account)
+                    raw_info = self._env_value(
+                        account.credentials_json_env, "credentials_json_env", account,
                     )
+                    try:
+                        info = json.loads(raw_info)
+                    except json.JSONDecodeError as exc:
+                        raise CredentialsMissing("Vertex credentials must be a JSON object") from exc
+                    if not isinstance(info, dict):
+                        raise CredentialsMissing("Vertex credentials must be a JSON object")
                 if account.project_env:
                     project = self._env_value(account.project_env, "project_env", account)
                 elif info and info.get("project_id"):
