@@ -157,10 +157,17 @@ class AccountConfig(_Strict):
     # Vertex: a service-account JSON held in an env var, instead of ADC.
     credentials_json_env: str | None = None
     location: str | None = None
-    # Overrides the provider's default endpoint.
+    # Overrides the provider's default endpoint (literal URL or env/ssm ref).
     base_url: str | None = None
+    base_url_env: str | None = None
     # Optional account-wide quota, shared by every deployment on this account.
     limits: Limits | None = None
+
+    @model_validator(mode="after")
+    def _validate_base_url(self) -> AccountConfig:
+        if self.base_url and self.base_url_env:
+            raise ValueError("set either base_url or base_url_env, not both")
+        return self
 
 
 class DeploymentConfig(_Strict):

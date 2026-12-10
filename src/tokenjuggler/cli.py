@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import json
 import os
 import sys
 import time
@@ -70,6 +71,26 @@ async def _open(args) -> TokenJuggler:
 async def cmd_check(args) -> int:
     tj = await _open(args)
     source = f"central config v{tj.config_version}" if args.central else _config_path(args)
+    if getattr(args, "json", False):
+        payload = {
+            "source": source,
+            "namespace": tj.config.namespace,
+            "routable": [
+                {
+                    "id": dep_id,
+                    "api": dep.api.value,
+                    "model_id": dep.model_id,
+                    "base_url": dep.base_url,
+                    "limits": dep.limits.buckets(),
+                    "max_concurrent": dep.limits.max_concurrent,
+                }
+                for dep_id, dep in sorted(tj.registry.deployments.items())
+            ],
+            "unavailable": dict(sorted(tj.registry.unavailable.items())),
+        }
+        print(json.dumps(payload, indent=2))
+        await tj.aclose()
+        return 0 if tj.registry.deployments else 1
     print(f"config: {source} (namespace {tj.config.namespace!r})\n")
     width = max((len(d) for d in [*tj.registry.deployments, *tj.registry.unavailable]), default=10)
     for dep_id, dep in sorted(tj.registry.deployments.items()):
@@ -85,6 +106,24 @@ async def cmd_check(args) -> int:
 async def cmd_projects(args) -> int:
     tj = await _open(args)
     projects = tj.config.projects
+    if getattr(args, "json", False):
+        deployments = []
+        for dep_id in tj.config.deployment_ids():
+            reserves = tj.registry.reservations(dep_id)
+            pool = 1 - sum(q.reserve for q in reserves.values())
+            entries = []
+            for name in sorted(projects):
+                q = projects[name].quota_for(dep_id)
+                entries.append({
+                    "project": name,
+                    "reserve": q.reserve,
+                    "cap": q.cap,
+                    "lend_idle": bool(q.lend_idle),
+                })
+            deployments.append({"deployment": dep_id, "shared_pool": pool, "projects": entries})
+        print(json.dumps({"namespace": tj.config.namespace, "deployments": deployments}, indent=2))
+        await tj.aclose()
+        return 0
     if not projects:
         print("no projects configured: every caller shares each deployment's full quota")
         await tj.aclose()
@@ -144,6 +183,9 @@ async def cmd_usage(args) -> int:
     rows = await tj.usage(all_projects=args.all, since=_parse_since(args.since),
                           granularity=args.granularity)
     await tj.aclose()
+    if getattr(args, "json", False):
+        print(json.dumps({"rows": rows}, indent=2))
+        return 0
     if not rows:
         print("no usage recorded in that window")
         return 0
@@ -323,14 +365,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--redis", help="Redis URL (default $REDIS_URL)")
     parser.add_argument("--project", help="project name for quotas and usage")
     sub = parser.add_subparsers(dest="command")
-    sub.add_parser("check", help="show routable deployments")
-    sub.add_parser("projects", help="show how quotas are split between projects")
+    check_p = sub.add_parser("check", help="show routable deployments")
+    check_p.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    proj_p = sub.add_parser("projects", help="show how quotas are split between projects")
+    proj_p.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     verify = sub.add_parser("verify", help="one tiny live call per deployment")
     verify.add_argument("-m", "--model", action="append", help="only these models")
     usage = sub.add_parser("usage", help="requests, tokens, cost and latency")
     usage.add_argument("--all", action="store_true", help="every project on this Redis")
     usage.add_argument("--since", default="24h", help="e.g. 30m, 24h, 7d")
     usage.add_argument("--granularity", default="hour", choices=["minute", "hour", "day"])
+    usage.add_argument("--json", action="store_true", help="emit machine-readable JSON")
 
     init = sub.add_parser("init", help="write a starter config from a template")
     init.add_argument("-t", "--template", default="minimal", help="minimal | full | central")

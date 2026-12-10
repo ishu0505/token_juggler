@@ -10,7 +10,7 @@ Details: `README.agentk.md`. Shared rules: the root map.
 | `client.py` | Public client, task context, central reload and cleanup |
 | `router.py` | Capability filtering, admission, failover and settlement |
 | `settings.py` | Validated configuration models and YAML parsing |
-| `registry.py` | Models, deployments and credential resolution |
+| `registry.py` | Models, deployments and credential/endpoint resolution (`secrets.py` for env + optional `ssm://`) |
 | `limiter/` | Quota accounting, Redis Lua and in-process backend |
 | `adapters/` | Provider request conversion and error translation |
 | `native/` | Native SDK clients and routing transports |

@@ -36,6 +36,7 @@ from tokenjuggler.limiter import (
 from tokenjuggler.registry import Registry
 from tokenjuggler.router import OnCall, Router
 from tokenjuggler.runtime import Runtime, task_context
+from tokenjuggler.secrets import SecretResolver
 from tokenjuggler.settings import Config, load_config, parse_config
 from tokenjuggler.tracking import Tracker
 from tokenjuggler.types import Part, Request, Response, Text, ThinkingLevel
@@ -54,9 +55,11 @@ class TokenJuggler:
         adapters: dict | None = None,
         on_call: OnCall | None = None,
         environ: dict[str, str] | None = None,
+        secret_resolver: SecretResolver | None = None,
     ):
         self.project = project
         self._environ = environ
+        self._secret_resolver = secret_resolver
         self._on_call = on_call
         if backend is None:
             url = config.redis.resolve()
@@ -84,7 +87,9 @@ class TokenJuggler:
     def _apply_config(self, config: Config, version: int | None = None) -> None:
         """(Re)build everything that depends on the config. Swapped in whole,
         so a call already in flight finishes on the config it started with."""
-        registry = Registry(config, environ=self._environ)
+        if self._secret_resolver is not None:
+            self._secret_resolver.clear_cache()
+        registry = Registry(config, environ=self._environ, secret_resolver=self._secret_resolver)
         limiter = Limiter(registry, self.backend, project=self.project, config_version=version)
         tracker = Tracker(self.backend, config.namespace)
         router = Router(registry, limiter, self.adapters, tracker,

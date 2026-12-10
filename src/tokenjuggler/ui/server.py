@@ -32,6 +32,7 @@ from pydantic import BaseModel, ValidationError
 from tokenjuggler.central import CentralConfig, ConfigError
 from tokenjuggler.limiter import RedisBackend
 from tokenjuggler.registry import Registry
+from tokenjuggler.secrets import is_ssm_ref
 from tokenjuggler.settings import (
     LIMIT_KINDS,
     Config,
@@ -48,14 +49,14 @@ from tokenjuggler.types import Capability
 
 # Which account fields each provider uses, and the env var names we suggest.
 PROVIDER_FIELDS: dict[str, dict[str, str]] = {
-    "openai": {"api_key_env": "OPENAI_API_KEY", "base_url": ""},
-    "databricks": {"host_env": "DATABRICKS_HOST", "token_env": "DATABRICKS_TOKEN", "base_url": ""},
-    "bedrock": {"api_key_env": "BEDROCK_API_KEY", "region": "us-east-1", "base_url": ""},
-    "google_ai_studio": {"api_key_env": "GOOGLE_AI_STUDIO_API_KEY", "base_url": ""},
+    "openai": {"api_key_env": "OPENAI_API_KEY", "base_url": "", "base_url_env": ""},
+    "databricks": {"host_env": "DATABRICKS_HOST", "token_env": "DATABRICKS_TOKEN", "base_url": "", "base_url_env": ""},
+    "bedrock": {"api_key_env": "BEDROCK_API_KEY", "region": "us-east-1", "base_url": "", "base_url_env": ""},
+    "google_ai_studio": {"api_key_env": "GOOGLE_AI_STUDIO_API_KEY", "base_url": "", "base_url_env": ""},
     "vertex": {"project_env": "VERTEX_PROJECT_ID", "credentials_json_env": "", "location": "global"},
-    "anthropic": {"api_key_env": "ANTHROPIC_API_KEY", "base_url": ""},
+    "anthropic": {"api_key_env": "ANTHROPIC_API_KEY", "base_url": "", "base_url_env": ""},
 }
-ENV_FIELDS = ("api_key_env", "host_env", "token_env", "project_env", "credentials_json_env")
+ENV_FIELDS = ("api_key_env", "host_env", "token_env", "project_env", "credentials_json_env", "base_url_env")
 
 
 # The guides, in reading order: (file, title shown in the UI).
@@ -100,6 +101,16 @@ def to_yaml(raw: dict) -> str:
     return yaml.safe_dump(raw, sort_keys=False, allow_unicode=True, width=100)
 
 
+def _ref_status(var: str, environ: dict[str, str], registry: Registry) -> dict[str, Any]:
+    if not is_ssm_ref(var):
+        return {"var": var, "set": bool(environ.get(var))}
+    try:
+        resolved = bool(registry._secrets.resolve(var))
+    except (ValueError, RuntimeError):
+        resolved = False
+    return {"var": var, "kind": "ssm", "set": resolved}
+
+
 def analyze(raw: dict, environ: dict[str, str] | None = None) -> dict:
     """Validate a config dict and describe what it would do."""
     environ = os.environ if environ is None else environ
@@ -126,7 +137,7 @@ def analyze(raw: dict, environ: dict[str, str] | None = None) -> dict:
     ]
     out["unavailable"] = registry.unavailable
     out["env"] = {
-        name: {field: {"var": var, "set": bool(environ.get(var))}
+        name: {field: _ref_status(var, environ, registry)
                for field in ENV_FIELDS if (var := getattr(acct, field))}
         for name, acct in config.accounts.items()
     }
