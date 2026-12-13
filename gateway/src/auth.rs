@@ -1,8 +1,8 @@
-//! Caller authentication binding gateway requests to `(project, environment, task_id, job_id)`.
+//! Caller authentication binding gateway requests to `(project, environment, profile, task_id, job_id)`.
 //!
 //! Upstream provider API keys never leave the gateway process; callers authenticate to
 //! the gateway with a gateway bearer key (or `x-api-key` / `x-goog-api-key`) mapped to
-//! a project and environment.
+//! a project, environment, and inference profile.
 
 use std::collections::HashMap;
 
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 pub struct CallerIdentity {
     pub project: Option<String>,
     pub environment: Option<String>,
+    pub profile: Option<String>,
     pub task_id: Option<String>,
     pub job_id: Option<String>,
 }
@@ -23,6 +24,7 @@ pub struct CallerIdentity {
 pub struct KeyPolicy {
     pub project: Option<String>,
     pub environment: Option<String>,
+    pub profile: Option<String>,
 }
 
 /// Gateway key verifier. When `keys` is empty, runs in open/dev mode and honors
@@ -67,6 +69,7 @@ impl AuthStore {
                 project: header_str(headers, "x-tokenjuggler-project")
                     .or_else(|| self.default_project.clone()),
                 environment: header_str(headers, "x-tokenjuggler-env"),
+                profile: header_str(headers, "x-tokenjuggler-profile"),
                 task_id,
                 job_id,
             });
@@ -77,6 +80,7 @@ impl AuthStore {
         Ok(CallerIdentity {
             project: policy.project.clone().or_else(|| self.default_project.clone()),
             environment: policy.environment.clone(),
+            profile: policy.profile.clone(),
             task_id,
             job_id,
         })
@@ -122,7 +126,7 @@ mod tests {
     #[test]
     fn enforced_auth_maps_token_to_project_and_env() {
         let store = AuthStore::from_json(
-            r#"{"gw-secret-1": {"project": "alpha", "environment": "prod"}}"#,
+            r#"{"gw-secret-1": {"project": "alpha", "environment": "prod", "profile": "approved"}}"#,
             None,
         )
         .unwrap();
@@ -131,7 +135,9 @@ mod tests {
         headers.insert("x-tokenjuggler-task-id", HeaderValue::from_static("ocr"));
         headers.insert("x-tokenjuggler-job-id", HeaderValue::from_static("job-9"));
 
+        headers.insert("x-tokenjuggler-profile", HeaderValue::from_static("spoofed"));
         let id = store.authenticate(&headers).unwrap();
+        assert_eq!(id.profile.as_deref(), Some("approved"));
         assert_eq!(id.project.as_deref(), Some("alpha"));
         assert_eq!(id.environment.as_deref(), Some("prod"));
         assert_eq!(id.task_id.as_deref(), Some("ocr"));

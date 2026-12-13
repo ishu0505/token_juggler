@@ -40,3 +40,12 @@ Aligns with the repo's priorities (**quota correctness**, **compatibility**, the
 
 - If maintaining two config/routing implementations (Python + Rust) causes recurring quota or wire-API drift despite shared Lua scripts and cross-language parity tests, consider either compiling a shared Rust core via PyO3 or moving to a gateway-only model.
 - If in-process Python workers ever exceed ~500 calls/sec per process and profiling shows Python CPU (not Redis or provider I/O) is the bottleneck, revisit a targeted PyO3 extension.
+
+
+## Local Docu Nom Nom pilot
+
+The G-001 overlay builds the Rust gateway from a local checkout and runs it
+alongside the worker and Redis. The caller key can restrict provider routes
+through a named profile in the gateway YAML. The smoke test verified 429
+failover, lease release, and token accounting for completed Claude streams
+with a simulated upstream.

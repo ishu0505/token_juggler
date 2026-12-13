@@ -1,0 +1,29 @@
+# Gateway sample for the Anthropic pilot. Provider credentials live in the gateway environment.
+namespace: tj-docu-nom-anthropic
+redis:
+  url_env: REDIS_URL
+accounts:
+  databricks:
+    provider: databricks
+    host_env: DATABRICKS_HOST
+    token_env: DATABRICKS_TOKEN
+models:
+  system.ai.claude-sonnet-5-5:
+    family: claude
+    capabilities: [text, image, pdf, json_schema, reasoning]
+    deployments:
+      - account: databricks
+        model_id: system.ai.claude-sonnet-5-5
+        api: anthropic_messages
+  system.ai.claude-haiku-5-5:
+    family: claude
+    capabilities: [text, image, pdf, json_schema, reasoning]
+    deployments:
+      - account: databricks
+        model_id: system.ai.claude-haiku-5-5
+        api: anthropic_messages
+profiles:
+  docu-nom-claude:
+    accounts: [databricks]
+projects:
+  docu_nom_nom_69: {}

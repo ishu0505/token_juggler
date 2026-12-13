@@ -18,6 +18,7 @@ use rand::Rng as _;
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 
+use crate::anthropic_sse::AnthropicSseUsage;
 use crate::auth::{AuthStore, CallerIdentity};
 use crate::central::SnapshotStore;
 use crate::config::{Family, Provider, WireApi};
@@ -29,7 +30,7 @@ use crate::tracking::{CallRecord, Usage, build_usage_write, cost_usd};
 const ANTHROPIC_BASE: &str = "https://api.anthropic.com";
 const AI_STUDIO_BASE: &str = "https://generativelanguage.googleapis.com";
 
-const DROP_REQUEST_HEADERS: [&str; 10] = [
+const DROP_REQUEST_HEADERS: [&str; 11] = [
     "host",
     "content-length",
     "authorization",
@@ -37,6 +38,7 @@ const DROP_REQUEST_HEADERS: [&str; 10] = [
     "x-goog-api-key",
     "x-tokenjuggler-project",
     "x-tokenjuggler-env",
+    "x-tokenjuggler-profile",
     "x-tokenjuggler-task-id",
     "x-tokenjuggler-job-id",
     "connection",
@@ -280,13 +282,21 @@ async fn route_generation(
             );
         };
 
-        let candidates: Vec<Deployment> = model
-            .deployments
-            .iter()
+        let profile = match identity.profile.as_deref() {
+            Some(name) => match cfg.profiles.get(name) {
+                Some(profile) => Some(profile),
+                None => return json_error(StatusCode::FORBIDDEN, "unknown inference profile"),
+            },
+            None => None,
+        };
+        let candidates: Vec<Deployment> = model.deployments.iter()
             .filter(|d| d.api == api && !tried.contains(&d.id))
-            .cloned()
-            .collect();
+            .filter(|d| profile.is_none_or(|p| p.allows(&d.id, &d.account)))
+            .cloned().collect();
         if candidates.is_empty() {
+            if profile.is_some() && tried.is_empty() {
+                return json_error(StatusCode::FORBIDDEN, "no deployment approved by inference profile");
+            }
             break;
         }
 
@@ -803,6 +813,7 @@ struct StreamGuard {
     started: Instant,
     overhead_ms: f64,
     renew_task: Option<JoinHandle<()>>,
+    anthropic_usage: Option<AnthropicSseUsage>,
 }
 
 impl StreamGuard {
@@ -818,12 +829,13 @@ impl StreamGuard {
         let identity = self.identity.clone();
         let started = self.started;
         let overhead_ms = self.overhead_ms;
-        let usage = Usage {
+        let actual = self.anthropic_usage.as_ref().and_then(AnthropicSseUsage::actual);
+        let usage = actual.unwrap_or(Usage {
             input_tokens: hold.cost.input_tokens,
             output_tokens: hold.cost.output_tokens,
             reasoning_tokens: 0,
             cached_input_tokens: 0,
-        };
+        });
         tokio::spawn(async move {
             settle_success(
                 &limiter,
@@ -833,7 +845,7 @@ impl StreamGuard {
                 started,
                 overhead_ms,
                 outcome,
-                true,
+                actual.is_none(),
             )
             .await;
         });
@@ -857,7 +869,12 @@ impl Stream for ManagedSseStream {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         match self.inner.as_mut().poll_next(cx) {
             Poll::Pending => Poll::Pending,
-            Poll::Ready(Some(Ok(chunk))) => Poll::Ready(Some(Ok(chunk))),
+            Poll::Ready(Some(Ok(chunk))) => {
+                if let Some(usage) = &mut self.guard.anthropic_usage {
+                    usage.feed(&chunk);
+                }
+                Poll::Ready(Some(Ok(chunk)))
+            }
             Poll::Ready(Some(Err(err))) => {
                 self.guard.trigger_settle("stream_error");
                 Poll::Ready(Some(Err(std::io::Error::other(err))))
@@ -879,6 +896,8 @@ fn build_managed_sse_body(
     overhead_ms: f64,
     lease_ms: u64,
 ) -> Body {
+    let anthropic_usage =
+        (hold.deployment.api == WireApi::AnthropicMessages).then(AnthropicSseUsage::default);
     let conc_keys = hold.all_concurrency_keys();
     let renew_task = if !conc_keys.is_empty() {
         let renew_limiter = limiter.clone();
@@ -909,6 +928,7 @@ fn build_managed_sse_body(
             started,
             overhead_ms,
             renew_task,
+            anthropic_usage,
         },
     };
     Body::from_stream(stream)

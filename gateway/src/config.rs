@@ -571,6 +571,21 @@ impl RedisConfig {
     }
 }
 
+/// Allowlist of accounts or deployments assigned to a gateway caller key.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InferenceProfile {
+    pub deployments: Vec<String>,
+    pub accounts: Vec<String>,
+}
+
+impl InferenceProfile {
+    pub fn allows(&self, deployment: &str, account: &str) -> bool {
+        self.deployments.iter().any(|id| id == deployment)
+            || self.accounts.iter().any(|name| name == account)
+    }
+}
+
 /// Root TokenJuggler YAML configuration shared with Python `tokenjuggler.settings.Config`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -587,6 +602,8 @@ pub struct Config {
     pub estimation: EstimationConfig,
     #[serde(default)]
     pub projects: BTreeMap<String, ProjectConfig>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub profiles: BTreeMap<String, InferenceProfile>,
 }
 
 impl Config {
@@ -676,6 +693,24 @@ impl Config {
         }
         self.validate_model_references()?;
         self.validate_projects()?;
+        self.validate_profiles()?;
+        Ok(())
+    }
+
+    fn validate_profiles(&self) -> Result<(), ConfigError> {
+        let deployment_ids = self.deployment_ids();
+        for (name, profile) in &self.profiles {
+            for account in &profile.accounts {
+                if !self.accounts.contains_key(account) {
+                    return Err(ConfigError(format!("profile {name:?}: unknown account {account:?}")));
+                }
+            }
+            for deployment in &profile.deployments {
+                if !deployment_ids.contains(deployment) {
+                    return Err(ConfigError(format!("profile {name:?}: unknown deployment {deployment:?}")));
+                }
+            }
+        }
         Ok(())
     }
 
