@@ -1,5 +1,6 @@
 //! TokenJuggler standalone Rust HTTP gateway library sharing the Python Redis Lua contract.
 
+mod anthropic_sse;
 pub mod auth;
 pub mod central;
 pub mod config;

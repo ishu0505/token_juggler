@@ -19,8 +19,9 @@ pure-Python `tokenjuggler` library (`D-002`).
 | `src/limiter.rs` | Atomic Redis Lua `acquire`/`settle`/`renew`/`cooldown` + timeout rollback |
 | `src/estimate.rs` | Pre-call body token estimator, output cap injection, usage parsers |
 | `src/tracking.rs` | Cost calculation and `UsageWrite` rollup/stream payloads |
-| `src/auth.rs` | Caller API key auth mapping to `(project, environment, task_id, job_id)` |
+| `src/auth.rs` | Caller API key auth mapping to `(project, environment, profile, task_id, job_id)` |
 | `src/proxy.rs` | Axum wire-API proxy, failover, and RAII SSE stream settlement guard |
+| `src/anthropic_sse.rs` | Anthropic stream usage for quota settlement |
 
 ## Run & Check
 

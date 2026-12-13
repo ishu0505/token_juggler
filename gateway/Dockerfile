@@ -2,16 +2,16 @@
 # Build from the repository root so `include_str!("../../src/tokenjuggler/limiter/lua/*.lua")` resolves:
 #   docker build -f gateway/Dockerfile -t tokenjuggler-gateway:local .
 
-FROM rust:1.86-slim AS builder
+FROM rust:1.89-slim AS builder
 WORKDIR /build
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates && rm -rf /var/lib/apt/lists/*
 
 COPY src/tokenjuggler/limiter/lua ./src/tokenjuggler/limiter/lua
-COPY gateway/Cargo.toml ./gateway/Cargo.toml
+COPY gateway/Cargo.toml gateway/Cargo.lock ./gateway/
 COPY gateway/src ./gateway/src
 
 WORKDIR /build/gateway
-RUN cargo build --release
+RUN cargo build --release --locked
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
