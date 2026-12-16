@@ -16,6 +16,8 @@ SCRIPT_PATH = REPO_ROOT / "experiments" / "docu_nom_pilot_load.py"
 
 
 def _load_script():
+    if "docu_nom_pilot_load" in sys.modules:
+        return sys.modules["docu_nom_pilot_load"]
     spec = importlib.util.spec_from_file_location("docu_nom_pilot_load", SCRIPT_PATH)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -47,10 +49,39 @@ async def test_zoom_early_burst_zero_unhandled_429s_across_backends(backend):
     assert outcomes["failed_requests"] == 0
     assert outcomes["completed_requests"] == report["profile"]["total_requests"]
     assert outcomes["rate_limited_attempts"] >= 1
-    assert outcomes["backup_failovers"] >= 1
-    assert outcomes["by_stage_ok"]["early_tables_1a"] == 23
+    assert outcomes["backup_routed"] >= 1
+    assert outcomes["by_stage_ok"]["early_tables_1a"] == 31
     assert outcomes["by_stage_ok"]["early_tables_1b_reread"] == 2
     assert outcomes["by_stage_ok"]["discovery_extract"] == 30
-    assert report["usage_and_cost"]["effective_otpm"] > 0
+    assert report["usage_and_cost"]["total_output_tokens"] > 0
     assert report["usage_and_cost"]["total_cost_usd"] > 0
     assert len(report["usage_and_cost"]["cost_by_job_usd"]) == 5
+
+
+@pytest.mark.asyncio
+async def test_zoom_early_otpm_saturation_fails_over_cleanly_across_backends(backend):
+    script = _load_script()
+    # Force primary Gemini OTPM saturation (8k cap vs ~30k reserved output tokens) with 0% HTTP 429s.
+    report = await script.run_zoom_early_burst(
+        backend=backend,
+        primary_429_rate=0.0,
+        seed=42,
+        gemini_primary_otpm=8000,
+    )
+    outcomes = report["outcomes"]
+    assert outcomes["failed_requests"] == 0
+    assert outcomes["completed_requests"] == report["profile"]["total_requests"]
+    assert outcomes["by_provider_ok"].get("google_ai_studio", 0) >= 15
+
+
+@pytest.mark.asyncio
+async def test_zoom_early_burst_is_deterministic_with_same_seed():
+    script = _load_script()
+    first = await script.run_zoom_early_burst(primary_429_rate=0.25, seed=42)
+    second = await script.run_zoom_early_burst(primary_429_rate=0.25, seed=42)
+    assert first["usage_and_cost"] == second["usage_and_cost"]
+    assert first["outcomes"]["by_stage_ok"] == second["outcomes"]["by_stage_ok"]
+    assert abs(
+        sum(first["usage_and_cost"]["cost_by_job_usd"].values())
+        - first["usage_and_cost"]["total_cost_usd"]
+    ) <= 2e-6

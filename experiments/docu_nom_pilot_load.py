@@ -5,14 +5,15 @@ Profiles:
   primary (`databricks`) and backup (`openai`) with injected HTTP 429s.
 - `zoom-early` (Stage 1b / T-014): Models `zoom` Stage 1 `tables=pdf_1page`
   parallel 1-page direct-PDF fan-out (`calls_at_once=12`) + targeted 2-page split
-  re-reads (`1B`) overlapping `discovery` + `extract`, tracking OTPM, 429 failover,
-  p95 latency, and per-job cost delta against the `pilot` baseline.
+  re-reads (`1B`) overlapping `discovery` + `extract`, tracking OTPM saturation
+  failover, 429 failover, p95 latency, and per-job cost delta against `pilot`.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import math
 import random
@@ -44,11 +45,12 @@ CALLS_PER_DOC = 6
 SEED = 42
 PRIMARY_429_RATE = 0.25
 
-# Stage 1 (`zoom` `tables=pdf_1page`) candidate page counts and targeted 1B split re-reads per pilot doc.
+# Stage 1 (`zoom` `tables=pdf_1page`) candidate page counts and targeted 1B split re-reads per doc.
+# `heinaman_estee.pdf` (16 table pages + 1 split re-read = 17 calls) exercises `EARLY_CALLS_AT_ONCE = 12`.
 ZOOM_EARLY_DOC_SPEC: dict[str, tuple[int, int]] = {
     "invoice_sample.pdf": (2, 0),
     "hey_sample_1.pdf": (4, 0),
-    "heinaman_estee.pdf": (8, 1),
+    "heinaman_estee.pdf": (16, 1),
     "pwc_inv_1.pdf": (3, 0),
     "new_samples_5.pdf": (6, 1),
 }
@@ -62,6 +64,21 @@ class _BurstCall:
     model: str
     max_output_tokens: int
     prompt: str
+
+
+class _ConcurrencyTracker:
+    """Shared true simultaneous in-flight counter across adapters."""
+
+    def __init__(self) -> None:
+        self.in_flight = 0
+        self.peak_in_flight = 0
+
+    def enter(self) -> None:
+        self.in_flight += 1
+        self.peak_in_flight = max(self.peak_in_flight, self.in_flight)
+
+    def exit(self) -> None:
+        self.in_flight -= 1
 
 
 def percentile(values: list[float], pct: float) -> float:
@@ -78,6 +95,11 @@ def percentile(values: list[float], pct: float) -> float:
     return round(ordered[low] * (1.0 - weight) + ordered[high] * weight, 3)
 
 
+def _deterministic_rng(seed: int, key: str) -> random.Random:
+    digest = hashlib.sha256(f"{seed}:{key}".encode()).digest()
+    return random.Random(int.from_bytes(digest[:8], "big"))
+
+
 class SimulatedExtractionAdapter:
     """Deterministic mock adapter that injects 429s on the primary account."""
 
@@ -88,30 +110,38 @@ class SimulatedExtractionAdapter:
         primary_429_rate: float,
         input_range: tuple[int, int] = (900, 1800),
         output_range: tuple[int, int] = (180, 420),
+        tracker: _ConcurrencyTracker | None = None,
     ) -> None:
-        self._rng = random.Random(seed)
+        self._seed = seed
         self._primary_429_rate = primary_429_rate
         self._input_range = input_range
         self._output_range = output_range
-        self.in_flight = 0
-        self.peak_in_flight = 0
+        self._tracker = tracker or _ConcurrencyTracker()
+
+    @property
+    def peak_in_flight(self) -> int:
+        return self._tracker.peak_in_flight
 
     async def call(self, deployment: Any, request: Any) -> AdapterResult:
-        self.in_flight += 1
-        self.peak_in_flight = max(self.peak_in_flight, self.in_flight)
+        # Draw all random values deterministically before awaiting so scheduling jitter cannot change results.
+        call_key = f"{deployment.id}:{getattr(request, 'job_id', '')}:{getattr(request, 'parts', '')}"
+        rng = _deterministic_rng(self._seed, call_key)
+        delay_s = rng.uniform(0.012, 0.032)
+        should_429 = deployment.account == "databricks" and rng.random() < self._primary_429_rate
+        input_tokens = rng.randint(*self._input_range)
+        output_tokens = rng.randint(*self._output_range)
+
+        self._tracker.enter()
         try:
-            delay_s = self._rng.uniform(0.012, 0.032)
             await asyncio.sleep(delay_s)
-            if deployment.account == "databricks" and self._rng.random() < self._primary_429_rate:
+            if should_429:
                 raise RateLimited("simulated upstream 429", retry_after=1)
-            input_tokens = self._rng.randint(*self._input_range)
-            output_tokens = self._rng.randint(*self._output_range)
             return AdapterResult(
                 text='{"status":"ok"}',
                 usage=Usage(input_tokens=input_tokens, output_tokens=output_tokens),
             )
         finally:
-            self.in_flight -= 1
+            self._tracker.exit()
 
     async def close(self) -> None:
         return None
@@ -128,7 +158,7 @@ def _summarize_records(
     ok_records = [r for r in records if r.outcome == "ok"]
     rate_limited_records = [r for r in records if r.outcome == "rate_limited"]
     by_provider: dict[str, int] = {}
-    by_job_cost: dict[str, float] = {}
+    raw_job_cost: dict[str, float] = {}
     overhead_samples_ms: list[float] = []
     total_input = 0
     total_output = 0
@@ -138,21 +168,22 @@ def _summarize_records(
         by_provider[rec.provider] = by_provider.get(rec.provider, 0) + 1
         overhead_samples_ms.append(rec.overhead_ms)
         job_key = rec.job_id or "unknown"
-        by_job_cost[job_key] = round(by_job_cost.get(job_key, 0.0) + (rec.cost_usd or 0.0), 6)
+        call_cost = rec.cost_usd or 0.0
+        raw_job_cost[job_key] = raw_job_cost.get(job_key, 0.0) + call_cost
         if rec.usage:
             total_input += rec.usage.input_tokens
             total_output += rec.usage.output_tokens
-        total_cost += rec.cost_usd or 0.0
+        total_cost += call_cost
 
-    backup_failovers = sum(count for prov, count in by_provider.items() if prov != "databricks")
-    effective_otpm = round((total_output / (wall_ms / 1000.0)) * 60.0, 1) if wall_ms > 0 else 0.0
+    backup_routed = sum(count for prov, count in by_provider.items() if prov != "databricks")
+    by_job_cost = {job_key: round(cost, 6) for job_key, cost in raw_job_cost.items()}
 
     return {
         "outcomes": {
             "completed_requests": len(ok_records),
             "failed_requests": len(errors),
             "rate_limited_attempts": len(rate_limited_records),
-            "backup_failovers": backup_failovers,
+            "backup_routed": backup_routed,
             "by_provider_ok": by_provider,
         },
         "latency_ms": {
@@ -166,7 +197,6 @@ def _summarize_records(
         "usage_and_cost": {
             "total_input_tokens": total_input,
             "total_output_tokens": total_output,
-            "effective_otpm": effective_otpm,
             "total_cost_usd": round(total_cost, 6),
             "cost_by_job_usd": by_job_cost,
         },
@@ -182,7 +212,8 @@ async def run_pilot(*, backend: Any | None = None) -> dict[str, Any]:
     model_cfg.deployments[0].limits = Limits(rps=40, max_concurrent=6)
     model_cfg.deployments[1].limits = Limits(rps=60, max_concurrent=10)
 
-    adapter = SimulatedExtractionAdapter(seed=SEED, primary_429_rate=PRIMARY_429_RATE)
+    tracker = _ConcurrencyTracker()
+    adapter = SimulatedExtractionAdapter(seed=SEED, primary_429_rate=PRIMARY_429_RATE, tracker=tracker)
     records: list[Any] = []
     client = TokenJuggler(
         config,
@@ -232,7 +263,7 @@ async def run_pilot(*, backend: Any | None = None) -> dict[str, Any]:
         errors=errors,
         e2e_latencies_ms=e2e_latencies_ms,
         wall_ms=wall_ms,
-        peak_in_flight=adapter.peak_in_flight,
+        peak_in_flight=tracker.peak_in_flight,
     )
     return {
         "profile": {
@@ -286,20 +317,31 @@ async def run_zoom_early_burst(
     backend: Any | None = None,
     primary_429_rate: float = PRIMARY_429_RATE,
     seed: int = SEED,
+    gemini_primary_otpm: int | None = None,
 ) -> dict[str, Any]:
     """Simulate Stage 1 `zoom` EARLY 1-page table fan-out overlapping discovery + extract."""
     config = load_config(CONFIG_PATH)
+    if gemini_primary_otpm is not None:
+        config.models["gemini-3.7-flash"].deployments[0].limits = (
+            config.models["gemini-3.7-flash"].deployments[0].limits.model_copy(
+                update={"output_tpm": gemini_primary_otpm}
+            )
+        )
+
+    tracker = _ConcurrencyTracker()
     extract_adapter = SimulatedExtractionAdapter(
         seed=seed,
         primary_429_rate=primary_429_rate,
         input_range=(900, 1800),
         output_range=(180, 420),
+        tracker=tracker,
     )
     table_adapter = SimulatedExtractionAdapter(
         seed=seed + 1,
         primary_429_rate=primary_429_rate,
         input_range=(1400, 2600),
         output_range=(280, 760),
+        tracker=tracker,
     )
     records: list[Any] = []
     client = TokenJuggler(
@@ -356,13 +398,12 @@ async def run_zoom_early_burst(
         await client.aclose()
     wall_ms = (time.perf_counter() - wall_start) * 1000.0
 
-    peak_in_flight = extract_adapter.peak_in_flight + table_adapter.peak_in_flight
     summary = _summarize_records(
         records,
         errors=errors,
         e2e_latencies_ms=e2e_latencies_ms,
         wall_ms=wall_ms,
-        peak_in_flight=peak_in_flight,
+        peak_in_flight=tracker.peak_in_flight,
     )
     summary["outcomes"]["by_stage_ok"] = stage_counts
     return {
@@ -386,6 +427,12 @@ async def run_zoom_early_burst(
     }
 
 
+def _profile_failed(report: dict[str, Any]) -> bool:
+    outcomes = report["outcomes"]
+    expected = report["profile"]["total_requests"]
+    return outcomes["failed_requests"] > 0 or outcomes["completed_requests"] != expected
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Docu Nom Nom TokenJuggler burst load profiles.")
     parser.add_argument("--profile", choices=["pilot", "zoom-early", "both"], default="zoom-early")
@@ -396,28 +443,36 @@ def main() -> None:
     if args.profile == "pilot":
         report = asyncio.run(run_pilot())
         out_path = args.out or DEFAULT_PILOT_OUT
-        failed = report["outcomes"]["failed_requests"]
+        any_failed = _profile_failed(report)
     elif args.profile == "zoom-early":
         report = asyncio.run(run_zoom_early_burst())
         out_path = args.out or DEFAULT_ZOOM_OUT
-        failed = report["outcomes"]["failed_requests"]
+        any_failed = _profile_failed(report)
     else:
         pilot_report = asyncio.run(run_pilot())
         zoom_report = asyncio.run(run_zoom_early_burst())
+        otpm_probe = asyncio.run(
+            run_zoom_early_burst(primary_429_rate=0.0, gemini_primary_otpm=8000)
+        )
         pilot_cost = pilot_report["usage_and_cost"]["total_cost_usd"]
         zoom_cost = zoom_report["usage_and_cost"]["total_cost_usd"]
         report = {
             "pilot": pilot_report,
             "zoom_early": zoom_report,
+            "zoom_early_otpm_saturation": otpm_probe,
             "cost_delta_usd": round(zoom_cost - pilot_cost, 6),
         }
         out_path = args.out or DEFAULT_ZOOM_OUT
-        failed = pilot_report["outcomes"]["failed_requests"] + zoom_report["outcomes"]["failed_requests"]
+        any_failed = (
+            _profile_failed(pilot_report)
+            or _profile_failed(zoom_report)
+            or _profile_failed(otpm_probe)
+        )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
-    if args.assert_zero_failures and failed > 0:
+    if args.assert_zero_failures and any_failed:
         sys.exit(1)
 
 
