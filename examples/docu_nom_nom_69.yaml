@@ -1,0 +1,63 @@
+# Local starting point for Docu Nom Nom (`zoom` / `zoom-agent`) routing through TokenJuggler.
+# Set the Redis URL and provider credentials in your environment.
+# Tune account limits and prices from your deployment contract before sharing this config.
+namespace: tj-docu-nom
+redis:
+  url_env: TOKENJUGGLER_REDIS_URL
+defaults:
+  retry:
+    enabled: false
+accounts:
+  databricks:
+    provider: databricks
+    host_env: DATABRICKS_HOST
+    token_env: DATABRICKS_TOKEN
+  openai:
+    provider: openai
+    api_key_env: OPENAI_API_KEY
+  google_ai_studio:
+    provider: google_ai_studio
+    api_key_env: GOOGLE_API_KEY
+models:
+  gpt-5.4:
+    family: gpt
+    capabilities: [text, image, pdf, json_schema, reasoning]
+    price:
+      input_per_mtok: 2.5
+      output_per_mtok: 10.0
+    deployments:
+      - account: databricks
+        model_id: system.ai.gpt-5-4
+        limits:
+          rps: 40
+          output_tpm: 60000
+          max_concurrent: 8
+      - account: openai
+        model_id: gpt-5.4
+        limits:
+          rps: 60
+          output_tpm: 120000
+          max_concurrent: 14
+  gemini-3.7-flash:
+    family: gemini
+    capabilities: [text, image, pdf, json_schema, reasoning]
+    price:
+      input_per_mtok: 0.3
+      output_per_mtok: 2.5
+    deployments:
+      - account: databricks
+        model_id: system.ai.gemini-3-7-flash
+        api: genai_generate_content
+        limits:
+          rps: 40
+          output_tpm: 90000
+          max_concurrent: 12
+      - account: google_ai_studio
+        model_id: gemini-3.7-flash
+        api: genai_generate_content
+        limits:
+          rps: 80
+          output_tpm: 180000
+          max_concurrent: 18
+projects:
+  docu_nom_nom_69: {}

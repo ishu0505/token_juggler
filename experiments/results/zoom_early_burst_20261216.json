@@ -1,0 +1,125 @@
+{
+  "pilot": {
+    "profile": {
+      "name": "pilot",
+      "docs": 5,
+      "calls_per_doc": 6,
+      "total_requests": 30,
+      "seed": 42,
+      "primary_429_rate": 0.25,
+      "primary_limits": {
+        "rps": 40,
+        "max_concurrent": 6
+      },
+      "backup_limits": {
+        "rps": 60,
+        "max_concurrent": 10
+      }
+    },
+    "outcomes": {
+      "completed_requests": 30,
+      "failed_requests": 0,
+      "rate_limited_attempts": 1,
+      "backup_failovers": 25,
+      "by_provider_ok": {
+        "openai": 25,
+        "databricks": 5
+      }
+    },
+    "latency_ms": {
+      "wall_total_ms": 162.89,
+      "p50_ms": 56.042,
+      "p95_ms": 115.269,
+      "p99_ms": 148.319,
+      "router_overhead_p95_ms": 0.155,
+      "peak_in_flight": 16
+    },
+    "usage_and_cost": {
+      "total_input_tokens": 42048,
+      "total_output_tokens": 8727,
+      "effective_otpm": 3214639.3,
+      "total_cost_usd": 0.19239,
+      "cost_by_job_usd": {
+        "pilot-hey_sample_1.pdf": 0.035626,
+        "pilot-heinaman_estee.pdf": 0.043118,
+        "pilot-invoice_sample.pdf": 0.036189,
+        "pilot-new_samples_5.pdf": 0.037289,
+        "pilot-pwc_inv_1.pdf": 0.040171
+      }
+    },
+    "errors": []
+  },
+  "zoom_early": {
+    "profile": {
+      "name": "zoom-early",
+      "docs": 5,
+      "early_calls_at_once": 12,
+      "total_requests": 55,
+      "seed": 42,
+      "primary_429_rate": 0.25,
+      "gpt_limits": {
+        "primary": {
+          "rps": 40,
+          "output_tpm": 60000,
+          "max_concurrent": 8
+        },
+        "backup": {
+          "rps": 60,
+          "output_tpm": 120000,
+          "max_concurrent": 14
+        }
+      },
+      "gemini_limits": {
+        "primary": {
+          "rps": 40,
+          "output_tpm": 90000,
+          "max_concurrent": 12
+        },
+        "backup": {
+          "rps": 80,
+          "output_tpm": 180000,
+          "max_concurrent": 18
+        }
+      }
+    },
+    "outcomes": {
+      "completed_requests": 55,
+      "failed_requests": 0,
+      "rate_limited_attempts": 6,
+      "backup_failovers": 41,
+      "by_provider_ok": {
+        "databricks": 14,
+        "openai": 25,
+        "google_ai_studio": 16
+      },
+      "by_stage_ok": {
+        "discovery_extract": 30,
+        "early_tables_1a": 23,
+        "early_tables_1b_reread": 2
+      }
+    },
+    "latency_ms": {
+      "wall_total_ms": 133.7,
+      "p50_ms": 24.532,
+      "p95_ms": 100.694,
+      "p99_ms": 119.385,
+      "router_overhead_p95_ms": 0.228,
+      "peak_in_flight": 47
+    },
+    "usage_and_cost": {
+      "total_input_tokens": 91636,
+      "total_output_tokens": 21208,
+      "effective_otpm": 9517753.4,
+      "total_cost_usd": 0.236665,
+      "cost_by_job_usd": {
+        "zoom-invoice_sample.pdf": 0.041161,
+        "zoom-hey_sample_1.pdf": 0.047543,
+        "zoom-heinaman_estee.pdf": 0.051558,
+        "zoom-pwc_inv_1.pdf": 0.044982,
+        "zoom-new_samples_5.pdf": 0.051425
+      }
+    },
+    "errors": []
+  },
+  "cost_delta_usd": 0.044275
+}
