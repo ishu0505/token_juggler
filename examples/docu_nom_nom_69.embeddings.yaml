@@ -11,6 +11,9 @@ defaults:
   max_wait_seconds: 45
   # Retry a deployment after its 429 cooldown when every route returned 429. The burst
   # test needs this for 0 caller-visible 429s (see experiments/EXPERIMENTS.agentk.md).
+  # The gateway applies same-deployment retry to embeddings only; generation routes keep
+  # one attempt per deployment. A gateway image built before this change rejects
+  # `api: openai_embeddings`, so rebuild it before loading this file.
   retry:
     enabled: true
     max_attempts: 3

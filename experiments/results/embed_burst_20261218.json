@@ -2,9 +2,162 @@
   "experiment": "G-011 Stage 3A (T-015) embedding burst through the Rust gateway",
   "date": "2026-12-18",
   "base_commit": "c725a22",
+  "gateway_commit": "PR #5 after /interrogate fixes (429 input refund, embeddings-only same-deployment retry, deadline-bounded retries, usage fallback, header stripping)",
   "harness": "gateway/tests/embeddings_burst.rs (simulated OpenAI-compatible /v1/embeddings providers, Redis 7 in Docker, no real provider calls)",
   "command": "REDIS_URL=redis://127.0.0.1:16399/0 TJ_EMBED_BURST_OUT=<file> cargo test --test embeddings_burst -- --ignored --test-threads=1",
   "repeats": {
+    "paced_burst": [
+      {
+        "ok": 256,
+        "requests": 256,
+        "unhandled_429": 0,
+        "failed_over_or_retried": 27,
+        "wall_ms": 10856.823,
+        "p50_ms": 4671.005,
+        "p95_ms": 10598.374,
+        "p99_ms": 10828.423,
+        "injected_429": 28,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00924272,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 256,
+        "requests": 256,
+        "unhandled_429": 0,
+        "failed_over_or_retried": 27,
+        "wall_ms": 11106.934,
+        "p50_ms": 5460.66,
+        "p95_ms": 9714.331,
+        "p99_ms": 11081.723,
+        "injected_429": 27,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00924272,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 256,
+        "requests": 256,
+        "unhandled_429": 0,
+        "failed_over_or_retried": 20,
+        "wall_ms": 9723.483,
+        "p50_ms": 5159.552,
+        "p95_ms": 9365.884,
+        "p99_ms": 9581.091,
+        "injected_429": 22,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00924272,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      }
+    ],
+    "paced_no_retry": [
+      {
+        "ok": 254,
+        "requests": 256,
+        "unhandled_429": 2,
+        "failed_over_or_retried": 23,
+        "wall_ms": 10604.162,
+        "p50_ms": 4944.006,
+        "p95_ms": 10389.141,
+        "p99_ms": 10517.674,
+        "injected_429": 27,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00916946,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 254,
+        "requests": 256,
+        "unhandled_429": 2,
+        "failed_over_or_retried": 25,
+        "wall_ms": 10897.507,
+        "p50_ms": 4725.542,
+        "p95_ms": 9807.075,
+        "p99_ms": 10852.813,
+        "injected_429": 29,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00916946,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 254,
+        "requests": 256,
+        "unhandled_429": 2,
+        "failed_over_or_retried": 30,
+        "wall_ms": 11994.866,
+        "p50_ms": 5237.132,
+        "p95_ms": 11425.993,
+        "p99_ms": 11966.721,
+        "injected_429": 34,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00916946,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      }
+    ],
+    "unpaced_control": [
+      {
+        "ok": 206,
+        "requests": 256,
+        "unhandled_429": 50,
+        "failed_over_or_retried": 187,
+        "wall_ms": 13505.604,
+        "p50_ms": 5258.105,
+        "p95_ms": 12430.27,
+        "p99_ms": 13455.944,
+        "injected_429": 0,
+        "provider_limit_429": 940,
+        "peak_in_flight_max": 11,
+        "total_cost_usd": 0.00744538,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 192,
+        "requests": 256,
+        "unhandled_429": 64,
+        "failed_over_or_retried": 178,
+        "wall_ms": 14539.229,
+        "p50_ms": 4278.734,
+        "p95_ms": 12433.151,
+        "p99_ms": 13500.444,
+        "injected_429": 0,
+        "provider_limit_429": 1025,
+        "peak_in_flight_max": 11,
+        "total_cost_usd": 0.00693748,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 231,
+        "requests": 256,
+        "unhandled_429": 25,
+        "failed_over_or_retried": 217,
+        "wall_ms": 14403.986,
+        "p50_ms": 7190.032,
+        "p95_ms": 13321.789,
+        "p99_ms": 14378.973,
+        "injected_429": 0,
+        "provider_limit_429": 759,
+        "peak_in_flight_max": 11,
+        "total_cost_usd": 0.00834968,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      }
+    ]
+  },
+  "superseded_first_run_repeats": {
     "paced_burst": [
       {
         "ok": 256,
@@ -156,42 +309,48 @@
       }
     ]
   },
+  "notes": [
+    "paced_burst is the hard gate (defaults.retry.enabled=true; same-deployment retry applies to embeddings only).",
+    "paced_no_retry uses the gateway default (retry off): 2/256 requests per run got 429 when both deployments returned 429.",
+    "unpaced_control removes gateway limits to show the simulated provider limits are real.",
+    "superseded_first_run_repeats are the numbers from the first PR commit, before the fixes."
+  ],
   "detail_last_run": {
     "paced_burst": {
       "caller": {
-        "failed_over_or_retried": 30,
+        "failed_over_or_retried": 20,
         "max_attempts_seen": 3,
         "ok": 256,
         "other_errors": 0,
-        "p50_ms": 6442.76,
-        "p95_ms": 10732.121,
-        "p99_ms": 11866.789,
+        "p50_ms": 5159.552,
+        "p95_ms": 9365.884,
+        "p99_ms": 9581.091,
         "unhandled_429": 0,
         "vectors_returned": 4096,
-        "wall_ms": 11884.463
+        "wall_ms": 9723.483
       },
       "providers": {
         "backup": {
-          "hits": 175,
-          "injected_429": 11,
+          "hits": 167,
+          "injected_429": 7,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 164,
+          "ok": 160,
           "peak_in_flight": 8,
           "provider_concurrency_429": 0,
           "provider_rate_limit_429": 0,
-          "tokens_served": 295836
+          "tokens_served": 288550
         },
         "primary": {
-          "hits": 112,
-          "injected_429": 20,
+          "hits": 111,
+          "injected_429": 15,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 92,
+          "ok": 96,
           "peak_in_flight": 8,
           "provider_concurrency_429": 0,
           "provider_rate_limit_429": 0,
-          "tokens_served": 166300
+          "tokens_served": 173586
         }
       },
       "quota_accounting": {
@@ -242,10 +401,10 @@
           "job-14": 29017,
           "job-15": 28727
         },
-        "stream_entries": 287,
+        "stream_entries": 278,
         "stream_entries_missing_job_id": 0,
         "stream_ok": 256,
-        "stream_rate_limited": 31,
+        "stream_rate_limited": 22,
         "total_cost_usd": 0.00924272
       },
       "workload": {
@@ -272,96 +431,211 @@
         }
       }
     },
-    "unpaced_control": {
+    "paced_no_retry": {
       "caller": {
-        "failed_over_or_retried": 207,
-        "max_attempts_seen": 6,
-        "ok": 223,
+        "failed_over_or_retried": 30,
+        "max_attempts_seen": 2,
+        "ok": 254,
         "other_errors": 0,
-        "p50_ms": 6216.789,
-        "p95_ms": 12360.086,
-        "p99_ms": 13382.074,
-        "unhandled_429": 33,
-        "vectors_returned": 3568,
-        "wall_ms": 13402.633
+        "p50_ms": 5237.132,
+        "p95_ms": 11425.993,
+        "p99_ms": 11966.721,
+        "unhandled_429": 2,
+        "vectors_returned": 4064,
+        "wall_ms": 11994.866
       },
       "providers": {
         "backup": {
-          "hits": 564,
-          "injected_429": 0,
+          "hits": 146,
+          "injected_429": 13,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 106,
-          "peak_in_flight": 11,
-          "provider_concurrency_429": 458,
+          "ok": 133,
+          "peak_in_flight": 8,
+          "provider_concurrency_429": 0,
           "provider_rate_limit_429": 0,
-          "tokens_served": 191376
+          "tokens_served": 239691
         },
         "primary": {
-          "hits": 506,
-          "injected_429": 0,
+          "hits": 142,
+          "injected_429": 21,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 117,
-          "peak_in_flight": 11,
-          "provider_concurrency_429": 389,
+          "ok": 121,
+          "peak_in_flight": 8,
+          "provider_concurrency_429": 0,
           "provider_rate_limit_429": 0,
-          "tokens_served": 211052
+          "tokens_served": 218782
         }
       },
       "quota_accounting": {
-        "header_input_tokens": 402428,
+        "header_input_tokens": 458473,
         "leaked_concurrency_holds": 0,
-        "provider_reported_input_tokens": 402428,
-        "redis_rollup_cost_micro_usd": 8045,
-        "redis_rollup_input_tokens": 402428
+        "provider_reported_input_tokens": 458473,
+        "redis_rollup_cost_micro_usd": 9166,
+        "redis_rollup_input_tokens": 458473
       },
-      "scenario": "unpaced_control",
+      "scenario": "paced_no_retry",
       "telemetry": {
-        "expected_cost_usd": 0.00804856,
+        "expected_cost_usd": 0.00916946,
         "jobs_with_cost": 16,
         "per_job_cost_matches_headers": true,
         "per_job_cost_usd": {
-          "job-00": 0.00050386,
-          "job-01": 0.00050498,
-          "job-02": 0.00054414,
-          "job-03": 0.0004712,
-          "job-04": 0.0004333,
+          "job-00": 0.00057548,
+          "job-01": 0.00057844,
+          "job-02": 0.0005803,
+          "job-03": 0.00057916,
+          "job-04": 0.00057978,
           "job-05": 0.00058254,
-          "job-06": 0.0005364,
-          "job-07": 0.00046688,
-          "job-08": 0.00054446,
-          "job-09": 0.00054316,
-          "job-10": 0.00046672,
-          "job-11": 0.00046898,
+          "job-06": 0.0005718,
+          "job-07": 0.00057658,
+          "job-08": 0.00058072,
+          "job-09": 0.0005793,
+          "job-10": 0.00057506,
+          "job-11": 0.0005047,
           "job-12": 0.00057596,
-          "job-13": 0.0005043,
-          "job-14": 0.00039972,
-          "job-15": 0.00050196
+          "job-13": 0.00057476,
+          "job-14": 0.00058034,
+          "job-15": 0.00057454
         },
         "per_job_input_tokens": {
-          "job-00": 25193,
-          "job-01": 25249,
-          "job-02": 27207,
-          "job-03": 23560,
-          "job-04": 21665,
+          "job-00": 28774,
+          "job-01": 28922,
+          "job-02": 29015,
+          "job-03": 28958,
+          "job-04": 28989,
           "job-05": 29127,
-          "job-06": 26820,
-          "job-07": 23344,
-          "job-08": 27223,
-          "job-09": 27158,
-          "job-10": 23336,
-          "job-11": 23449,
+          "job-06": 28590,
+          "job-07": 28829,
+          "job-08": 29036,
+          "job-09": 28965,
+          "job-10": 28753,
+          "job-11": 25235,
           "job-12": 28798,
-          "job-13": 25215,
-          "job-14": 19986,
-          "job-15": 25098
+          "job-13": 28738,
+          "job-14": 29017,
+          "job-15": 28727
         },
-        "stream_entries": 1070,
+        "stream_entries": 288,
         "stream_entries_missing_job_id": 0,
-        "stream_ok": 223,
-        "stream_rate_limited": 847,
-        "total_cost_usd": 0.00804856
+        "stream_ok": 254,
+        "stream_rate_limited": 34,
+        "total_cost_usd": 0.00916946
+      },
+      "workload": {
+        "batch_size": 16,
+        "blocks": 4096,
+        "blocks_per_job": 256,
+        "cooldown_seconds": 1,
+        "gateway_limits_per_deployment": {
+          "headroom": 0.95,
+          "input_tpm": 2000000,
+          "max_concurrent": 8,
+          "rps": 20
+        },
+        "injected_first_hit_429_per_mille": {
+          "backup": 50,
+          "primary": 150
+        },
+        "jobs": 16,
+        "max_wait_seconds": 45,
+        "requests": 256,
+        "retry": {
+          "enabled": false,
+          "max_attempts": 3
+        }
+      }
+    },
+    "unpaced_control": {
+      "caller": {
+        "failed_over_or_retried": 217,
+        "max_attempts_seen": 6,
+        "ok": 231,
+        "other_errors": 0,
+        "p50_ms": 7190.032,
+        "p95_ms": 13321.789,
+        "p99_ms": 14378.973,
+        "unhandled_429": 25,
+        "vectors_returned": 3696,
+        "wall_ms": 14403.986
+      },
+      "providers": {
+        "backup": {
+          "hits": 522,
+          "injected_429": 0,
+          "limit_max_concurrent": 8,
+          "limit_rps": 20.0,
+          "ok": 110,
+          "peak_in_flight": 11,
+          "provider_concurrency_429": 412,
+          "provider_rate_limit_429": 0,
+          "tokens_served": 198999
+        },
+        "primary": {
+          "hits": 468,
+          "injected_429": 0,
+          "limit_max_concurrent": 8,
+          "limit_rps": 20.0,
+          "ok": 121,
+          "peak_in_flight": 11,
+          "provider_concurrency_429": 347,
+          "provider_rate_limit_429": 0,
+          "tokens_served": 218485
+        }
+      },
+      "quota_accounting": {
+        "header_input_tokens": 417484,
+        "leaked_concurrency_holds": 0,
+        "provider_reported_input_tokens": 417484,
+        "redis_rollup_cost_micro_usd": 8347,
+        "redis_rollup_input_tokens": 417484
+      },
+      "scenario": "unpaced_control",
+      "telemetry": {
+        "expected_cost_usd": 0.00834968,
+        "jobs_with_cost": 16,
+        "per_job_cost_matches_headers": true,
+        "per_job_cost_usd": {
+          "job-00": 0.00057548,
+          "job-01": 0.00047382,
+          "job-02": 0.00050972,
+          "job-03": 0.00050814,
+          "job-04": 0.0005093,
+          "job-05": 0.00054508,
+          "job-06": 0.00043342,
+          "job-07": 0.00057658,
+          "job-08": 0.00050672,
+          "job-09": 0.00050644,
+          "job-10": 0.0005393,
+          "job-11": 0.00047046,
+          "job-12": 0.00053762,
+          "job-13": 0.00057476,
+          "job-14": 0.00054486,
+          "job-15": 0.00053798
+        },
+        "per_job_input_tokens": {
+          "job-00": 28774,
+          "job-01": 23691,
+          "job-02": 25486,
+          "job-03": 25407,
+          "job-04": 25465,
+          "job-05": 27254,
+          "job-06": 21671,
+          "job-07": 28829,
+          "job-08": 25336,
+          "job-09": 25322,
+          "job-10": 26965,
+          "job-11": 23523,
+          "job-12": 26881,
+          "job-13": 28738,
+          "job-14": 27243,
+          "job-15": 26899
+        },
+        "stream_entries": 990,
+        "stream_entries_missing_job_id": 0,
+        "stream_ok": 231,
+        "stream_rate_limited": 759,
+        "total_cost_usd": 0.00834968
       },
       "workload": {
         "batch_size": 16,
@@ -382,10 +656,5 @@
         }
       }
     }
-  },
-  "notes": [
-    "paced_burst is the hard gate (defaults.retry.enabled=true).",
-    "paced_no_retry uses the gateway default (retry off): 2/256 requests per run got 429 when both deployments returned 429.",
-    "unpaced_control removes gateway limits to show the simulated provider limits are real."
-  ]
+  }
 }

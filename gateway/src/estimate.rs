@@ -261,7 +261,24 @@ pub fn inject_output_cap(api: WireApi, body: &mut Map<String, Value>, dep: &Depl
 }
 
 /// Parse actual token usage from a non-streaming provider JSON response.
-pub fn extract_usage(api: WireApi, data: &Value) -> Usage {
+///
+/// Returns `None` when the response carries no usable usage block (missing, malformed or a
+/// non-JSON body). Callers must then settle on the reservation and mark usage estimated,
+/// never on zero tokens, or the call would bypass the quota and be recorded as free.
+pub fn extract_usage(api: WireApi, data: &Value) -> Option<Usage> {
+    let (block, key) = match api {
+        WireApi::OpenaiResponses | WireApi::AnthropicMessages => ("usage", "input_tokens"),
+        WireApi::GenaiGenerateContent => ("usageMetadata", "promptTokenCount"),
+        WireApi::GenaiInteractions => ("usage", "total_input_tokens"),
+        WireApi::OpenaiEmbeddings => ("usage", "prompt_tokens"),
+    };
+    let usage = data.get(block).and_then(Value::as_object)?;
+    let has_count = usage.get(key).is_some_and(Value::is_u64)
+        || (api == WireApi::OpenaiEmbeddings && usage.get("total_tokens").is_some_and(Value::is_u64));
+    has_count.then(|| parse_usage(api, data))
+}
+
+fn parse_usage(api: WireApi, data: &Value) -> Usage {
     match api {
         WireApi::OpenaiEmbeddings => {
             let u = data.get("usage").and_then(Value::as_object);
@@ -397,7 +414,7 @@ mod tests {
                 "output_tokens_details": {"reasoning_tokens": 10}
             }
         });
-        let u = extract_usage(WireApi::OpenaiResponses, &oa);
+        let u = extract_usage(WireApi::OpenaiResponses, &oa).unwrap();
         assert_eq!(u.input_tokens, 120);
         assert_eq!(u.output_tokens, 45);
         assert_eq!(u.cached_input_tokens, 20);
@@ -411,7 +428,7 @@ mod tests {
                 "output_tokens": 30
             }
         });
-        let u2 = extract_usage(WireApi::AnthropicMessages, &an);
+        let u2 = extract_usage(WireApi::AnthropicMessages, &an).unwrap();
         assert_eq!(u2.input_tokens, 105);
         assert_eq!(u2.cached_input_tokens, 90);
         assert_eq!(u2.output_tokens, 30);
@@ -438,10 +455,22 @@ mod tests {
     #[test]
     fn extract_usage_parses_openai_embeddings() {
         let body = json!({"object": "list", "usage": {"prompt_tokens": 321, "total_tokens": 321}});
-        let u = extract_usage(WireApi::OpenaiEmbeddings, &body);
+        let u = extract_usage(WireApi::OpenaiEmbeddings, &body).unwrap();
         assert_eq!(u.input_tokens, 321);
         assert_eq!(u.output_tokens, 0);
         let total_only = json!({"usage": {"total_tokens": 7}});
-        assert_eq!(extract_usage(WireApi::OpenaiEmbeddings, &total_only).input_tokens, 7);
+        assert_eq!(extract_usage(WireApi::OpenaiEmbeddings, &total_only).unwrap().input_tokens, 7);
+        // No usage block, an empty one, or a non-JSON body: no actual usage to settle on.
+        for api in [
+            WireApi::OpenaiEmbeddings,
+            WireApi::OpenaiResponses,
+            WireApi::AnthropicMessages,
+            WireApi::GenaiGenerateContent,
+            WireApi::GenaiInteractions,
+        ] {
+            assert_eq!(extract_usage(api, &json!({"object": "list", "data": []})), None);
+            assert_eq!(extract_usage(api, &json!({"usage": {}, "usageMetadata": {}})), None);
+            assert_eq!(extract_usage(api, &Value::Null), None);
+        }
     }
 }

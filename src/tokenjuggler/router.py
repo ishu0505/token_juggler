@@ -200,8 +200,12 @@ class Router:
                 provider=dep.provider.value, outcome=outcome, latency_ms=latency,
                 job_id=request.job_id, task_id=request.task_id, error=str(error)[:500],
             )
+            # A provider 429 rejected the request unprocessed: keep the request counted but
+            # refund its input estimate, so 429 storms do not drain our own token buckets.
+            rejected = isinstance(error, RateLimited) and error.sent
             await self.limiter.settle(
-                hold, actual=None, sent=error.sent, usage=self.tracker.usage_write(record)
+                hold, actual=Cost(0, 0) if rejected else None, sent=error.sent,
+                usage=self.tracker.usage_write(record),
             )
             await self._emit(record)
             if request.runtime:

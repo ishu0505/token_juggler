@@ -265,7 +265,8 @@ async fn route_generation(
     let initial_snap = state.snapshots.load();
     let deadline =
         Instant::now() + Duration::from_secs_f64(initial_snap.registry.config.defaults.max_wait_seconds);
-    // Failed attempts per deployment this request; matches Python `Router.generate` `usable()`.
+    // Failed attempts per deployment this request. Untried deployments stay eligible (failover);
+    // a failed one is retried only within `attempts_allowed` and before `deadline`.
     let mut failures: HashMap<String, usize> = HashMap::new();
     let mut attempts: usize = 0;
     let mut last_error_response: Option<Response> = None;
@@ -296,9 +297,14 @@ async fn route_generation(
             },
             None => None,
         };
-        let allowed = attempts_allowed(&cfg.defaults.retry);
+        let allowed = attempts_allowed(&cfg.defaults.retry, api);
+        let before_deadline = Instant::now() < deadline;
         let candidates: Vec<Deployment> = model.deployments.iter()
-            .filter(|d| d.api == api && failures.get(&d.id).copied().unwrap_or(0) < allowed)
+            .filter(|d| d.api == api)
+            .filter(|d| {
+                let failed = failures.get(&d.id).copied().unwrap_or(0);
+                failed == 0 || (failed < allowed && before_deadline)
+            })
             .filter(|d| profile.is_none_or(|p| p.allows(&d.id, &d.account)))
             .cloned().collect();
         if candidates.is_empty() {
@@ -443,7 +449,7 @@ async fn route_generation(
                     StatusCode::BAD_GATEWAY,
                     format!("upstream request failed: {err}"),
                 ));
-                retry_backoff(&cfg.defaults.retry, failures[&dep.id], deadline).await;
+                retry_backoff(&cfg.defaults.retry, api, failures[&dep.id], deadline).await;
                 continue;
             }
         };
@@ -484,13 +490,22 @@ async fn route_generation(
                     StatusCode::BAD_GATEWAY,
                     format!("failed reading upstream response: {err}"),
                 ));
+                retry_backoff(&cfg.defaults.retry, api, failures[&dep.id], deadline).await;
                 continue;
             }
         };
 
         if status == reqwest::StatusCode::OK {
             let parsed: Value = serde_json::from_slice(&resp_bytes).unwrap_or(Value::Null);
-            let usage = extract_usage(api, &parsed);
+            // No usage block (or a non-JSON body): settle on the reservation and mark it
+            // estimated, as the stream guard does, so the call still counts against quota.
+            let actual = extract_usage(api, &parsed);
+            let usage = actual.unwrap_or(Usage {
+                input_tokens: hold.cost.input_tokens,
+                output_tokens: hold.cost.output_tokens,
+                reasoning_tokens: 0,
+                cached_input_tokens: 0,
+            });
             let rec = settle_success(
                 &state.limiter,
                 &hold,
@@ -499,7 +514,7 @@ async fn route_generation(
                 started,
                 overhead_ms,
                 "ok",
-                false,
+                actual.is_none(),
             )
             .await;
             hold_guard.disarm();
@@ -534,7 +549,7 @@ async fn route_generation(
                 .cooldown(&cfg.namespace, &dep.id, cfg.defaults.error_cooldown_seconds)
                 .await;
         } else {
-            retry_backoff(&cfg.defaults.retry, failures[&dep.id], deadline).await;
+            retry_backoff(&cfg.defaults.retry, api, failures[&dep.id], deadline).await;
         }
         last_error_response = Some(replay);
     }
@@ -717,6 +732,10 @@ fn build_upstream_request(
         outbound.insert("model".into(), Value::String(dep.model_id.clone()));
     }
     inject_output_cap(api, &mut outbound, dep);
+    if api == WireApi::OpenaiEmbeddings {
+        // Embeddings never stream; do not forward a caller's `stream` flag upstream.
+        outbound.remove("stream");
+    }
     if matches!(
         api,
         WireApi::OpenaiResponses | WireApi::AnthropicMessages | WireApi::OpenaiEmbeddings
@@ -752,7 +771,8 @@ fn build_axum_response(
     let mut builder = Response::builder().status(status.as_u16());
     for (k, v) in upstream_headers {
         let lower = k.as_str().to_ascii_lowercase();
-        if DROP_RESPONSE_HEADERS.contains(&lower.as_str()) {
+        // Never pass upstream `x-tokenjuggler-*` headers: only the gateway sets telemetry.
+        if DROP_RESPONSE_HEADERS.contains(&lower.as_str()) || lower.starts_with("x-tokenjuggler-") {
             continue;
         }
         if let (Ok(name), Ok(val)) = (
@@ -810,9 +830,19 @@ async fn settle_success(
     rec
 }
 
-/// Same-deployment attempts allowed per request (Python `Router.generate` `usable()`).
-fn attempts_allowed(policy: &RetryPolicy) -> usize {
-    if policy.enabled { policy.max_attempts.max(1) } else { 1 }
+/// Same-deployment attempts allowed per request.
+///
+/// Retrying the same deployment applies to idempotent embeddings only. Generation routes
+/// (Anthropic Messages, Responses, GenAI) may already have been processed upstream when a
+/// timeout or a broken body arrives, so resending them could double-bill. They keep the
+/// pre-G-011 behavior: one attempt per deployment, then failover. The config schema is
+/// unchanged, so Python parses the same `defaults.retry` block.
+fn attempts_allowed(policy: &RetryPolicy, api: WireApi) -> usize {
+    if policy.enabled && api == WireApi::OpenaiEmbeddings {
+        policy.max_attempts.max(1)
+    } else {
+        1
+    }
 }
 
 /// Exponential backoff before retrying a transiently failed deployment (Python `Router._backoff`).
@@ -829,8 +859,8 @@ fn backoff_seconds(policy: &RetryPolicy, attempt: usize) -> f64 {
 
 /// Sleep the retry backoff (bounded by the request deadline) when retries are enabled
 /// and the deployment may be tried again.
-async fn retry_backoff(policy: &RetryPolicy, failed: usize, deadline: Instant) {
-    if !policy.enabled || failed >= attempts_allowed(policy) {
+async fn retry_backoff(policy: &RetryPolicy, api: WireApi, failed: usize, deadline: Instant) {
+    if failed >= attempts_allowed(policy, api) {
         return;
     }
     let remaining = deadline.saturating_duration_since(Instant::now()).as_secs_f64();
@@ -888,7 +918,14 @@ async fn settle_failure(
         at: CallRecord::now_unix_secs(),
     };
     let write = build_usage_write(&hold.namespace, &rec);
-    let _ = limiter.settle(hold, None, true, Some(&write)).await;
+    // A provider 429 rejected the request before processing it: keep the request counted but
+    // refund its input-token estimate, so 429 storms do not drain our own token buckets.
+    // Other failures keep the input charged (the provider may have processed it).
+    let actual = (outcome == "rate_limited").then_some(Cost {
+        input_tokens: 0,
+        output_tokens: 0,
+    });
+    let _ = limiter.settle(hold, actual, true, Some(&write)).await;
 }
 
 /// RAII settlement guard for streaming SSE responses: settles exactly once on stream
@@ -1138,6 +1175,14 @@ models:
         assert_eq!(out["dimensions"], 512);
         assert!(out.get("max_output_tokens").is_none());
         assert!(out.get("max_tokens").is_none());
+        let mut streamed = body_map.clone();
+        streamed.insert("stream".into(), Value::Bool(true));
+        let (_, _, bytes) = build_upstream_request(
+            WireApi::OpenaiEmbeddings, dep, "/v1/embeddings", None, None, &inbound, &streamed,
+        )
+        .expect("request builds");
+        let out: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(out.get("stream").is_none(), "stream flag must not reach the provider");
         assert_eq!(output_cap(WireApi::OpenaiEmbeddings, &body_map, dep), 0);
     }
 
@@ -1152,10 +1197,19 @@ models:
     #[test]
     fn retry_policy_controls_same_deployment_attempts() {
         let mut policy = RetryPolicy::default();
-        assert_eq!(attempts_allowed(&policy), 1);
+        assert_eq!(attempts_allowed(&policy, WireApi::OpenaiEmbeddings), 1);
         policy.enabled = true;
         policy.max_attempts = 3;
-        assert_eq!(attempts_allowed(&policy), 3);
+        assert_eq!(attempts_allowed(&policy, WireApi::OpenaiEmbeddings), 3);
+        // Generation routes never resend to the same deployment, even with retry on.
+        for api in [
+            WireApi::AnthropicMessages,
+            WireApi::OpenaiResponses,
+            WireApi::GenaiGenerateContent,
+            WireApi::GenaiInteractions,
+        ] {
+            assert_eq!(attempts_allowed(&policy, api), 1);
+        }
         policy.jitter = false;
         assert!((backoff_seconds(&policy, 1) - 0.5).abs() < 1e-9);
         assert!((backoff_seconds(&policy, 3) - 2.0).abs() < 1e-9);

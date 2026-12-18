@@ -191,3 +191,29 @@ async def test_usage_and_cost_are_tracked_per_project_and_deployment(backend):
     assert rows["m@a"]["errors"] == 1
     assert [rec.outcome for rec in records] == ["rate_limited", "ok"]
     assert (await tj.recent_calls(1))[0]["deployment"] == "m@b"
+
+
+async def test_a_429_refunds_its_input_estimate():
+    # Two models share account a's input_tpm. A 429 on m must not keep m's input
+    # estimate charged, or n (same account) would be starved.
+    from tokenjuggler.estimate import estimate_input_tokens
+    from tokenjuggler.settings import EstimationConfig, Family
+    from tokenjuggler.types import Request, Text
+
+    prompt = "x" * 2_000
+    estimate = estimate_input_tokens(Request(model="m", parts=[Text(prompt)]), Family.GPT,
+                                     EstimationConfig())
+    accounts = {"a": {"provider": "openai", "api_key_env": "KEY_A",
+                      "limits": {"input_tpm": int(estimate * 1.5)}}}
+    models = {
+        "m": {"family": "gpt", "deployments": [{"account": "a", "model_id": "m-a"}]},
+        "n": {"family": "gpt", "deployments": [{"account": "a", "model_id": "n-a"}]},
+    }
+    now = [1_000_000.0]
+    fake = FakeAdapter({"m-a": [RateLimited]})
+    tj = make_td(fake, models=models, accounts=accounts, backend=InProcessBackend(clock=lambda: now[0]))
+    with pytest.raises(AllRoutesFailed):
+        await tj.generate("m", prompt, max_wait_seconds=0)
+    r = await tj.generate("n", prompt, max_wait_seconds=0)
+    assert r.deployment == "n@a"
+    assert fake.calls == ["m-a", "n-a"]

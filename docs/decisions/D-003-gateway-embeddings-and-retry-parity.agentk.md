@@ -12,7 +12,9 @@ source_paths: [gateway/src/proxy.rs, gateway/src/estimate.rs, gateway/src/config
 
 Add the `openai_embeddings` wire API (`POST /v1/embeddings`) to the Rust gateway for Docu Nom Nom narrative-block indexing (G-011 Stage 3A, `T-015`). Embeddings reserve estimated input tokens and no output tokens, and settle to the provider's `usage.prompt_tokens`. The Python config schema accepts the value so one central config still loads in both runtimes, but the Python registry lists such deployments as unavailable.
 
-The gateway now applies `defaults.retry` the same way as Python `Router.generate`: a deployment may be tried `max_attempts` times per request when retry is enabled, else once. Transient failures back off with the Python formula; 429s wait for the deployment's cooldown through the limiter.
+The gateway now applies `defaults.retry` to **embeddings only**: an embeddings deployment may be tried `max_attempts` times per request when retry is enabled, else once. A retry never starts after `max_wait_seconds`. Transient failures (including a broken response body) back off with the Python `Router._backoff` formula; 429s wait for the deployment's cooldown through the limiter. Generation routes (Anthropic Messages, Responses, GenAI) keep the pre-G-011 behavior of one attempt per deployment, then failover, because a timed-out or half-read call may already have been processed and billed upstream. The config schema is unchanged, so Python still parses the same `defaults.retry` block (the Python router keeps retrying all routes when it is enabled).
+
+A provider 429 keeps the request counted but refunds its input-token estimate, in both the gateway and the Python router, so 429 storms do not drain our own `input_tpm`. A 200 response without a usable usage block settles on the reservation with `usage_estimated=True`, never on zero tokens. Upstream `x-tokenjuggler-*` response headers are dropped; only the gateway sets them.
 
 ## Why
 
@@ -23,6 +25,7 @@ The gateway now applies `defaults.retry` the same way as Python `Router.generate
 ## Alternatives considered
 
 - **Python embeddings adapter as well:** deferred; no in-process caller needs it.
+- **`retry.apis` config list:** rejected; it would need a matching Python schema change. Scoping by wire API keeps both parsers unchanged.
 - **Gateway-only per-job Redis rollup:** rejected for now. It would add a Redis key that Python does not write. Per-job cost is in the `{ns}:calls` stream entries (`job_id`, `cost_usd`) and in the `x-tokenjuggler-*` response headers.
 
 ## Evidence
