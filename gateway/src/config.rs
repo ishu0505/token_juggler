@@ -61,6 +61,8 @@ pub enum WireApi {
     GenaiInteractions,
     GenaiGenerateContent,
     AnthropicMessages,
+    /// OpenAI-compatible `POST /v1/embeddings` (gateway only; input tokens, no output).
+    OpenaiEmbeddings,
 }
 
 impl WireApi {
@@ -71,6 +73,7 @@ impl WireApi {
             Self::GenaiInteractions => "genai_interactions",
             Self::GenaiGenerateContent => "genai_generate_content",
             Self::AnthropicMessages => "anthropic_messages",
+            Self::OpenaiEmbeddings => "openai_embeddings",
         }
     }
 }

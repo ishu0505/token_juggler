@@ -1,6 +1,6 @@
 # Todo
 
-Next ID: 12
+Next ID: 16
 
 <!-- Ideas and follow-ups for a later session, one block per item. The todo
 skill writes this file with sh .agents/kit/todo.sh (add, list, show, set,
@@ -47,3 +47,13 @@ From: user idea
 Refs: `docker-compose.yml`, `src/tokenjuggler/docs/management-and-deployment.md`, `docs/decisions/D-002-rust-gateway-python-library.agentk.md`
 
 Keep the Rust gateway image (`D-002`) and runtime configuration portable. Identify the ingress, identity, secrets and Redis interfaces Azure and GCP modules would supply. Add cloud-specific modules when a deployment needs them.
+
+## T-015: Stage 3A: Verify embedding endpoint quota, pacing, and cost telemetry for narrative block indexing
+
+Category: task
+Status: doing
+Added: 2026-12-18
+From: ws:G-011 (adk-pers-fileai)
+Refs: `experiments/docu_nom_pilot_load.py`, `gateway/`
+
+Wave 1 (independent; can run in parallel with docu_nom_nom_69#T-030 and T-031, unblocks Stage 3B / T-035). Verify embedding model routing, burst pacing, 429 failover, and per-job cost telemetry for batch narrative block indexing from `docu_nom_nom_69`.

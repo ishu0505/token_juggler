@@ -184,6 +184,11 @@ class Registry:
                         "models; set `api:` on the deployment"
                     )
                     continue
+                if api not in _SDK:
+                    self.unavailable[dep_id] = (
+                        f"{api} is served by the Rust gateway only, not the Python library"
+                    )
+                    continue
                 if missing := sdk_missing(api):
                     self.unavailable[dep_id] = missing
                     continue

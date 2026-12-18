@@ -154,9 +154,48 @@ pub fn estimate_body_input_tokens(body: &Value, family: Family, cfg: &Estimation
     (tokens * cfg.safety_multiplier).ceil() as u64
 }
 
+/// Estimate input tokens for an OpenAI-compatible embeddings body.
+///
+/// `input` may be a string, an array of strings, an array of token ids, or an
+/// array of token-id arrays. Strings use `chars_per_token`; token ids count 1:1.
+/// Other fields (`model`, `encoding_format`, `dimensions`, `user`) are not billed.
+pub fn estimate_embedding_input_tokens(body: &Value, cfg: &EstimationConfig) -> u64 {
+    fn walk(node: &Value, chars: &mut usize, ids: &mut u64) {
+        match node {
+            Value::String(s) => *chars += s.chars().count(),
+            Value::Number(_) => *ids += 1,
+            Value::Array(items) => items.iter().for_each(|i| walk(i, chars, ids)),
+            _ => {}
+        }
+    }
+    let mut chars = 0_usize;
+    let mut ids = 0_u64;
+    if let Some(input) = body.get("input") {
+        walk(input, &mut chars, &mut ids);
+    }
+    let tokens = chars as f64 / cfg.chars_per_token + ids as f64;
+    (tokens * cfg.safety_multiplier).ceil() as u64
+}
+
+/// Estimate input tokens for any supported wire API body.
+pub fn estimate_request_input_tokens(
+    api: WireApi,
+    body: &Value,
+    family: Family,
+    cfg: &EstimationConfig,
+) -> u64 {
+    match api {
+        WireApi::OpenaiEmbeddings => estimate_embedding_input_tokens(body, cfg),
+        _ => estimate_body_input_tokens(body, family, cfg),
+    }
+}
+
 /// Extract or default the max output tokens cap for `api` and `dep`.
+///
+/// Embeddings produce no output tokens, so they reserve none.
 pub fn output_cap(api: WireApi, body: &Map<String, Value>, dep: &Deployment) -> u64 {
     let val = match api {
+        WireApi::OpenaiEmbeddings => return 0,
         WireApi::OpenaiResponses => body.get("max_output_tokens").and_then(Value::as_u64),
         WireApi::AnthropicMessages => body.get("max_tokens").and_then(Value::as_u64),
         WireApi::GenaiGenerateContent => {
@@ -183,6 +222,7 @@ pub fn output_cap(api: WireApi, body: &Map<String, Value>, dep: &Deployment) -> 
 pub fn inject_output_cap(api: WireApi, body: &mut Map<String, Value>, dep: &Deployment) {
     let cap = output_cap(api, body, dep);
     match api {
+        WireApi::OpenaiEmbeddings => {}
         WireApi::OpenaiResponses => {
             body.insert("max_output_tokens".into(), Value::from(cap));
         }
@@ -223,6 +263,17 @@ pub fn inject_output_cap(api: WireApi, body: &mut Map<String, Value>, dep: &Depl
 /// Parse actual token usage from a non-streaming provider JSON response.
 pub fn extract_usage(api: WireApi, data: &Value) -> Usage {
     match api {
+        WireApi::OpenaiEmbeddings => {
+            let u = data.get("usage").and_then(Value::as_object);
+            let input = u
+                .and_then(|m| m.get("prompt_tokens").or_else(|| m.get("total_tokens")))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            Usage {
+                input_tokens: input,
+                ..Usage::default()
+            }
+        }
         WireApi::OpenaiResponses => {
             let u = data.get("usage").and_then(Value::as_object);
             Usage {
@@ -364,5 +415,33 @@ mod tests {
         assert_eq!(u2.input_tokens, 105);
         assert_eq!(u2.cached_input_tokens, 90);
         assert_eq!(u2.output_tokens, 30);
+    }
+
+    #[test]
+    fn embedding_estimate_counts_only_input_strings_and_token_ids() {
+        let cfg = EstimationConfig::default();
+        // 35 chars / 3.5 = 10 tokens; * 1.15 safety = 11.5 -> 12.
+        let single = json!({"model": "m", "input": "a".repeat(35), "encoding_format": "float"});
+        assert_eq!(estimate_embedding_input_tokens(&single, &cfg), 12);
+        let batch = json!({"input": ["a".repeat(35), "a".repeat(35)], "dimensions": 256});
+        assert_eq!(estimate_embedding_input_tokens(&batch, &cfg), 23);
+        // Token-id arrays count one token per id: 10 ids * 1.15 = 11.5 -> 12.
+        let ids = json!({"input": [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]});
+        assert_eq!(estimate_embedding_input_tokens(&ids, &cfg), 12);
+        assert_eq!(estimate_embedding_input_tokens(&json!({}), &cfg), 0);
+        assert_eq!(
+            estimate_request_input_tokens(WireApi::OpenaiEmbeddings, &single, Family::Gpt, &cfg),
+            12
+        );
+    }
+
+    #[test]
+    fn extract_usage_parses_openai_embeddings() {
+        let body = json!({"object": "list", "usage": {"prompt_tokens": 321, "total_tokens": 321}});
+        let u = extract_usage(WireApi::OpenaiEmbeddings, &body);
+        assert_eq!(u.input_tokens, 321);
+        assert_eq!(u.output_tokens, 0);
+        let total_only = json!({"usage": {"total_tokens": 7}});
+        assert_eq!(extract_usage(WireApi::OpenaiEmbeddings, &total_only).input_tokens, 7);
     }
 }

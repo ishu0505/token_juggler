@@ -1,6 +1,6 @@
 //! Axum HTTP wire-API proxy with Redis Lua admission, failover, and RAII SSE settlement.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,8 +21,8 @@ use tokio::task::JoinHandle;
 use crate::anthropic_sse::AnthropicSseUsage;
 use crate::auth::{AuthStore, CallerIdentity};
 use crate::central::SnapshotStore;
-use crate::config::{Family, Provider, WireApi};
-use crate::estimate::{estimate_body_input_tokens, extract_usage, inject_output_cap, output_cap};
+use crate::config::{Family, Provider, RetryPolicy, WireApi};
+use crate::estimate::{estimate_request_input_tokens, extract_usage, inject_output_cap, output_cap};
 use crate::limiter::{Cost, Hold, LimiterError, RedisLimiter, lease_ms_for};
 use crate::registry::Deployment;
 use crate::tracking::{CallRecord, Usage, build_usage_write, cost_usd};
@@ -92,6 +92,9 @@ async fn readyz(State(state): State<GatewayState>) -> impl IntoResponse {
 pub fn classify_route(method: &Method, path: &str) -> Option<(WireApi, Option<String>)> {
     if method != Method::POST {
         return None;
+    }
+    if path.ends_with("/embeddings") {
+        return Some((WireApi::OpenaiEmbeddings, None));
     }
     if path.ends_with("/responses") {
         return Some((WireApi::OpenaiResponses, None));
@@ -225,11 +228,13 @@ async fn handle_proxy(State(state): State<GatewayState>, req: Request) -> Respon
         }
     };
 
-    let streaming = body_value
-        .get("stream")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || (url_model.is_some() && path.ends_with(":streamGenerateContent"));
+    // Embeddings never stream; ignore a stray `stream` flag so the hold settles on the JSON usage.
+    let streaming = api != WireApi::OpenaiEmbeddings
+        && (body_value
+            .get("stream")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || (url_model.is_some() && path.ends_with(":streamGenerateContent")));
 
     route_generation(
         state,
@@ -260,7 +265,9 @@ async fn route_generation(
     let initial_snap = state.snapshots.load();
     let deadline =
         Instant::now() + Duration::from_secs_f64(initial_snap.registry.config.defaults.max_wait_seconds);
-    let mut tried: HashSet<String> = HashSet::new();
+    // Failed attempts per deployment this request; matches Python `Router.generate` `usable()`.
+    let mut failures: HashMap<String, usize> = HashMap::new();
+    let mut attempts: usize = 0;
     let mut last_error_response: Option<Response> = None;
 
     let body_model = body_value
@@ -289,12 +296,13 @@ async fn route_generation(
             },
             None => None,
         };
+        let allowed = attempts_allowed(&cfg.defaults.retry);
         let candidates: Vec<Deployment> = model.deployments.iter()
-            .filter(|d| d.api == api && !tried.contains(&d.id))
+            .filter(|d| d.api == api && failures.get(&d.id).copied().unwrap_or(0) < allowed)
             .filter(|d| profile.is_none_or(|p| p.allows(&d.id, &d.account)))
             .cloned().collect();
         if candidates.is_empty() {
-            if profile.is_some() && tried.is_empty() {
+            if profile.is_some() && failures.is_empty() {
                 return json_error(StatusCode::FORBIDDEN, "no deployment approved by inference profile");
             }
             break;
@@ -305,7 +313,7 @@ async fn route_generation(
         for fam in families {
             input_by_family.insert(
                 fam,
-                estimate_body_input_tokens(&body_value, fam, &cfg.estimation),
+                estimate_request_input_tokens(api, &body_value, fam, &cfg.estimation),
             );
         }
         let body_map = body_value
@@ -384,7 +392,8 @@ async fn route_generation(
         };
 
         let dep = hold.deployment.clone();
-        tried.insert(dep.id.clone());
+        *failures.entry(dep.id.clone()).or_insert(0) += 1;
+        attempts += 1;
         let mut hold_guard = NonStreamHoldGuard::new(state.limiter.clone(), hold.clone());
 
         let (upstream_url, upstream_headers, outbound_body) = match build_upstream_request(
@@ -434,6 +443,7 @@ async fn route_generation(
                     StatusCode::BAD_GATEWAY,
                     format!("upstream request failed: {err}"),
                 ));
+                retry_backoff(&cfg.defaults.retry, failures[&dep.id], deadline).await;
                 continue;
             }
         };
@@ -481,7 +491,7 @@ async fn route_generation(
         if status == reqwest::StatusCode::OK {
             let parsed: Value = serde_json::from_slice(&resp_bytes).unwrap_or(Value::Null);
             let usage = extract_usage(api, &parsed);
-            settle_success(
+            let rec = settle_success(
                 &state.limiter,
                 &hold,
                 &identity,
@@ -493,7 +503,9 @@ async fn route_generation(
             )
             .await;
             hold_guard.disarm();
-            return build_axum_response(status, &resp_headers, Body::from(resp_bytes));
+            let mut resp = build_axum_response(status, &resp_headers, Body::from(resp_bytes));
+            insert_telemetry_headers(resp.headers_mut(), &rec, attempts);
+            return resp;
         }
 
         let outcome = classify_status(status.as_u16());
@@ -521,6 +533,8 @@ async fn route_generation(
                 .limiter
                 .cooldown(&cfg.namespace, &dep.id, cfg.defaults.error_cooldown_seconds)
                 .await;
+        } else {
+            retry_backoff(&cfg.defaults.retry, failures[&dep.id], deadline).await;
         }
         last_error_response = Some(replay);
     }
@@ -580,6 +594,25 @@ fn build_upstream_request(
                     .map_err(|e| e.to_string())?,
             );
             (base, format!("{base}/responses"))
+        }
+        WireApi::OpenaiEmbeddings => {
+            let base = dep
+                .base_url
+                .as_deref()
+                .unwrap_or("https://api.openai.com/v1")
+                .trim_end_matches('/');
+            let token = dep
+                .credentials
+                .api_key
+                .as_deref()
+                .or(dep.credentials.bearer_token.as_deref())
+                .ok_or("missing OpenAI-compatible embeddings credential")?;
+            headers.insert(
+                reqwest::header::AUTHORIZATION,
+                reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
+                    .map_err(|e| e.to_string())?,
+            );
+            (base, format!("{base}/embeddings"))
         }
         WireApi::AnthropicMessages => {
             let base = dep
@@ -684,7 +717,10 @@ fn build_upstream_request(
         outbound.insert("model".into(), Value::String(dep.model_id.clone()));
     }
     inject_output_cap(api, &mut outbound, dep);
-    if matches!(api, WireApi::OpenaiResponses | WireApi::AnthropicMessages) {
+    if matches!(
+        api,
+        WireApi::OpenaiResponses | WireApi::AnthropicMessages | WireApi::OpenaiEmbeddings
+    ) {
         for (k, v) in &dep.extra_params {
             outbound.insert(k.clone(), v.clone());
         }
@@ -741,7 +777,7 @@ async fn settle_success(
     overhead_ms: f64,
     outcome: &str,
     estimated: bool,
-) {
+) -> CallRecord {
     let dep = &hold.deployment;
     let rec = CallRecord {
         project: identity.project.clone(),
@@ -771,6 +807,58 @@ async fn settle_success(
             Some(&write),
         )
         .await;
+    rec
+}
+
+/// Same-deployment attempts allowed per request (Python `Router.generate` `usable()`).
+fn attempts_allowed(policy: &RetryPolicy) -> usize {
+    if policy.enabled { policy.max_attempts.max(1) } else { 1 }
+}
+
+/// Exponential backoff before retrying a transiently failed deployment (Python `Router._backoff`).
+fn backoff_seconds(policy: &RetryPolicy, attempt: usize) -> f64 {
+    let exp = i32::try_from(attempt.saturating_sub(1)).unwrap_or(i32::MAX).min(16);
+    let delay = policy.base_delay_seconds * 2_f64.powi(exp);
+    let jitter = if policy.jitter && delay > 0.0 {
+        rand::rng().random_range(0.0..delay)
+    } else {
+        0.0
+    };
+    delay + jitter
+}
+
+/// Sleep the retry backoff (bounded by the request deadline) when retries are enabled
+/// and the deployment may be tried again.
+async fn retry_backoff(policy: &RetryPolicy, failed: usize, deadline: Instant) {
+    if !policy.enabled || failed >= attempts_allowed(policy) {
+        return;
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now()).as_secs_f64();
+    let wait = backoff_seconds(policy, failed).min(remaining);
+    if wait > 0.0 {
+        tokio::time::sleep(Duration::from_secs_f64(wait)).await;
+    }
+}
+
+/// Per-call telemetry headers so callers (Docu Nom Nom) can keep per-job budgets without
+/// reading Redis. The same values land in the `{ns}:calls` stream entry for this attempt.
+fn insert_telemetry_headers(headers: &mut HeaderMap, rec: &CallRecord, attempts: usize) {
+    let mut put = |name: &'static str, value: String| {
+        if let Ok(v) = HeaderValue::from_str(&value) {
+            headers.insert(HeaderName::from_static(name), v);
+        }
+    };
+    put("x-tokenjuggler-deployment", rec.deployment.clone());
+    put("x-tokenjuggler-provider", rec.provider.clone());
+    put("x-tokenjuggler-attempts", attempts.to_string());
+    put("x-tokenjuggler-input-tokens", rec.usage.input_tokens.to_string());
+    put("x-tokenjuggler-output-tokens", rec.usage.output_tokens.to_string());
+    if let Some(cost) = rec.cost_usd {
+        put("x-tokenjuggler-cost-usd", format!("{cost:.9}"));
+    }
+    if let Some(job_id) = &rec.job_id {
+        put("x-tokenjuggler-job-id", job_id.clone());
+    }
 }
 
 async fn settle_failure(
@@ -984,4 +1072,120 @@ mod tests {
         )
         .is_ok());
     }
+
+    fn embedding_registry() -> crate::registry::Registry {
+        let yaml = r#"
+namespace: gw-embed-unit
+accounts:
+  oa:
+    provider: openai
+    api_key_env: OA_KEY
+    base_url: https://embed.example/v1
+  dbx:
+    provider: databricks
+    host_env: DBX_HOST
+    token_env: DBX_TOKEN
+models:
+  narrative-embed:
+    family: gpt
+    price: { input_per_mtok: 0.02, output_per_mtok: 0.0 }
+    deployments:
+      - account: oa
+        model_id: text-embedding-3-small
+        api: openai_embeddings
+        extra_params: { dimensions: 512 }
+      - account: dbx
+        model_id: text-embedding-3-small
+        api: openai_embeddings
+"#;
+        let cfg = crate::config::parse_config(yaml).expect("valid config");
+        let env = std::collections::BTreeMap::from([
+            ("OA_KEY".to_string(), "sk-embed".to_string()),
+            ("DBX_HOST".to_string(), "dbx.example".to_string()),
+            ("DBX_TOKEN".to_string(), "dapi".to_string()),
+        ]);
+        crate::registry::Registry::new(cfg, &env)
+    }
+
+    #[test]
+    fn classify_route_matches_openai_embeddings() {
+        assert_eq!(
+            classify_route(&Method::POST, "/v1/embeddings"),
+            Some((WireApi::OpenaiEmbeddings, None))
+        );
+        assert_eq!(classify_route(&Method::GET, "/v1/embeddings"), None);
+    }
+
+    #[test]
+    fn embeddings_upstream_request_uses_bearer_and_reserves_no_output() {
+        let reg = embedding_registry();
+        let dep = reg.deployments.get("narrative-embed@oa").expect("routable");
+        assert_eq!(dep.api, WireApi::OpenaiEmbeddings);
+        let mut inbound = HeaderMap::new();
+        inbound.insert("authorization", HeaderValue::from_static("Bearer caller-key"));
+        inbound.insert("x-tokenjuggler-job-id", HeaderValue::from_static("job-1"));
+        let body = json!({"model": "narrative-embed", "input": ["a", "b"]});
+        let body_map = body.as_object().cloned().unwrap();
+        let (url, headers, bytes) = build_upstream_request(
+            WireApi::OpenaiEmbeddings, dep, "/v1/embeddings", None, None, &inbound, &body_map,
+        )
+        .expect("request builds");
+        assert_eq!(url, "https://embed.example/v1/embeddings");
+        assert_eq!(headers["authorization"], "Bearer sk-embed");
+        assert!(headers.get("x-tokenjuggler-job-id").is_none(), "caller headers stripped");
+        let out: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(out["model"], "text-embedding-3-small");
+        assert_eq!(out["dimensions"], 512);
+        assert!(out.get("max_output_tokens").is_none());
+        assert!(out.get("max_tokens").is_none());
+        assert_eq!(output_cap(WireApi::OpenaiEmbeddings, &body_map, dep), 0);
+    }
+
+    #[test]
+    fn databricks_embeddings_need_explicit_base_url() {
+        let reg = embedding_registry();
+        assert!(!reg.deployments.contains_key("narrative-embed@dbx"));
+        let reason = &reg.unavailable["narrative-embed@dbx"];
+        assert!(reason.contains("base_url"), "unexpected reason: {reason}");
+    }
+
+    #[test]
+    fn retry_policy_controls_same_deployment_attempts() {
+        let mut policy = RetryPolicy::default();
+        assert_eq!(attempts_allowed(&policy), 1);
+        policy.enabled = true;
+        policy.max_attempts = 3;
+        assert_eq!(attempts_allowed(&policy), 3);
+        policy.jitter = false;
+        assert!((backoff_seconds(&policy, 1) - 0.5).abs() < 1e-9);
+        assert!((backoff_seconds(&policy, 3) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn telemetry_headers_carry_job_cost_and_attempts() {
+        let rec = CallRecord {
+            project: Some("docu_nom_nom_69".into()),
+            model: "narrative-embed".into(),
+            deployment: "narrative-embed@oa".into(),
+            provider: "openai".into(),
+            outcome: "ok".into(),
+            usage: Usage { input_tokens: 1_000, ..Usage::default() },
+            cost_usd: Some(0.00002),
+            latency_ms: 1.0,
+            overhead_ms: 0.1,
+            job_id: Some("job-42".into()),
+            task_id: None,
+            usage_estimated: false,
+            error: String::new(),
+            at: 0.0,
+        };
+        let mut headers = HeaderMap::new();
+        insert_telemetry_headers(&mut headers, &rec, 2);
+        assert_eq!(headers["x-tokenjuggler-job-id"], "job-42");
+        assert_eq!(headers["x-tokenjuggler-cost-usd"], "0.000020000");
+        assert_eq!(headers["x-tokenjuggler-attempts"], "2");
+        assert_eq!(headers["x-tokenjuggler-input-tokens"], "1000");
+        assert_eq!(headers["x-tokenjuggler-deployment"], "narrative-embed@oa");
+    }
 }
+

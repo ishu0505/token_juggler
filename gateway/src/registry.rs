@@ -234,6 +234,10 @@ fn databricks_gateway_path(api: WireApi) -> Result<&'static str, String> {
         WireApi::GenaiInteractions => {
             Err("databricks does not support genai_interactions".to_string())
         }
+        // No verified Databricks AI Gateway embeddings path yet: require an explicit URL.
+        WireApi::OpenaiEmbeddings => Err(
+            "databricks openai_embeddings needs an explicit `base_url` or `base_url_env`".to_string(),
+        ),
     }
 }
 
