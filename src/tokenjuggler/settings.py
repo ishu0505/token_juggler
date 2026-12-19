@@ -41,6 +41,9 @@ class WireApi(StrEnum):
     GENAI_INTERACTIONS = "genai_interactions"
     GENAI_GENERATE_CONTENT = "genai_generate_content"
     ANTHROPIC_MESSAGES = "anthropic_messages"
+    # OpenAI-compatible `POST /v1/embeddings`. Only the Rust gateway serves it;
+    # the Python registry lists such deployments as unavailable.
+    OPENAI_EMBEDDINGS = "openai_embeddings"
 
 
 class Strategy(StrEnum):

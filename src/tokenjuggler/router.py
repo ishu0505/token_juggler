@@ -35,9 +35,11 @@ from tokenjuggler.adapters import (
     RateLimited,
     Transient,
 )
+from tokenjuggler.adapters.base import settled_usage
 from tokenjuggler.estimate import estimate_input_tokens, reservation_cost
 from tokenjuggler.limiter import Cost, Limiter
 from tokenjuggler.registry import Deployment, Model, Registry
+from tokenjuggler.settings import WireApi
 from tokenjuggler.tracking import CallRecord, Tracker, cost_usd
 from tokenjuggler.types import Attempt, Request, Response, Usage
 from tokenjuggler.utils.logger import get_logger
@@ -113,8 +115,7 @@ class Router:
         input_estimates: dict = {}
 
         def usable(dep: Deployment) -> bool:
-            allowed = retry.max_attempts if retry.enabled else 1
-            return failures.get(dep.id, 0) < allowed
+            return failures.get(dep.id, 0) < _attempts_allowed(retry, dep)
 
         while True:
             shortest_wait: float | None = None
@@ -200,8 +201,12 @@ class Router:
                 provider=dep.provider.value, outcome=outcome, latency_ms=latency,
                 job_id=request.job_id, task_id=request.task_id, error=str(error)[:500],
             )
+            # A provider 429 rejected the request unprocessed: keep the request counted but
+            # refund its input estimate, so 429 storms do not drain our own token buckets.
+            rejected = isinstance(error, RateLimited) and error.sent
             await self.limiter.settle(
-                hold, actual=None, sent=error.sent, usage=self.tracker.usage_write(record)
+                hold, actual=Cost(0, 0) if rejected else None, sent=error.sent,
+                usage=self.tracker.usage_write(record),
             )
             await self._emit(record)
             if request.runtime:
@@ -219,7 +224,7 @@ class Router:
                 log.error("%s failed (%s); benched", dep.id, error)
             elif isinstance(error, Transient):
                 log.warning("%s transient failure: %s", dep.id, error)
-                if self._defaults.retry.enabled:
+                if failures[dep.id] < _attempts_allowed(self._defaults.retry, dep):
                     await asyncio.sleep(self._backoff(failures[dep.id]))
             return None
         except BaseException as error:
@@ -242,10 +247,12 @@ class Router:
 
         latency = (time.perf_counter() - started) * 1000
         timing["provider"] = latency
-        cost = cost_usd(dep.price, result.usage)
+        usage, estimated = settled_usage(result, hold.cost)
+        cost = cost_usd(dep.price, usage)
         record = CallRecord(
             project=self.limiter.project, model=dep.model, deployment=dep.id,
-            provider=dep.provider.value, outcome="ok", usage=result.usage, cost_usd=cost,
+            provider=dep.provider.value, outcome="ok", usage=usage, cost_usd=cost,
+            usage_estimated=estimated,
             latency_ms=latency, job_id=request.job_id, task_id=request.task_id,
             # Overhead so far; the settle below is the only part not yet counted.
             overhead_ms=timing["limiter"],
@@ -253,7 +260,7 @@ class Router:
         t_settle = time.perf_counter()
         await self.limiter.settle(
             hold,
-            actual=Cost(result.usage.input_tokens, result.usage.output_tokens),
+            actual=Cost(usage.input_tokens, usage.output_tokens),
             usage=self.tracker.usage_write(record),
         )
         timing["settle"] += (time.perf_counter() - t_settle) * 1000
@@ -264,7 +271,7 @@ class Router:
             model=dep.model,
             deployment=dep.id,
             provider=dep.provider.value,
-            usage=result.usage,
+            usage=usage,
             cost_usd=cost,
             latency_ms=latency,
             truncated=result.truncated,
@@ -307,3 +314,15 @@ def _parse(request: Request, text: str, truncated: bool):
     except ValueError as exc:
         log.warning("response did not match %s: %s", schema.__name__, exc)
         return None
+
+
+def _attempts_allowed(retry, dep: Deployment) -> int:
+    """Same-deployment attempts per request, matching the Rust gateway (D-003).
+
+    Only idempotent embeddings are retried on the same deployment. Generation may
+    already have been processed and billed upstream when a timeout or broken reply
+    arrives, so it gets one attempt per deployment and then fails over.
+    """
+    if retry.enabled and dep.api is WireApi.OPENAI_EMBEDDINGS:
+        return max(retry.max_attempts, 1)
+    return 1

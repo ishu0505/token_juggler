@@ -12,3 +12,4 @@ step.
 |---|---|---|---|
 | [D-001](docs/decisions/D-001-share-agent-kit.agentk.md) | Share the kit and learning docs in this personal repo | moved to kit setup | 2026-11-10 |
 | [D-002](docs/decisions/D-002-rust-gateway-python-library.agentk.md) | Build standalone HTTP gateway in Rust; keep in-process library in pure Python | accepted | 2026-11-30 |
+| [D-003](docs/decisions/D-003-gateway-embeddings-and-retry-parity.agentk.md) | Serve OpenAI-compatible embeddings in the Rust gateway only; honor the retry policy there | accepted | 2026-12-18 |

@@ -11,7 +11,7 @@ Priorities: **quota correctness**, **compatibility**, then **speed**.
 | `gateway/` | Standalone Rust HTTP inference gateway (`D-002`) | `gateway/AGENTS.md` |
 | `tests/` | Pytest tests with fake providers and Redis | `tests/AGENTS.md` |
 | `experiments/` | Live routing and latency experiments; saved results | `experiments/EXPERIMENTS.agentk.md` |
-| `examples/` | Runnable examples and the Docu Nom Nom Anthropic gateway config | |
+| `examples/` | Runnable examples and the Docu Nom Nom Anthropic and embeddings gateway configs | |
 | `pyproject.toml` | Dependencies, extras, packaging and test settings | |
 | `.github/workflows/` | Tests, package checks, releases and kit checks | |
 | `DECISIONS.agentk.md` | Decisions, reasons and evidence | |

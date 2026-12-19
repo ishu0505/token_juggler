@@ -154,9 +154,48 @@ pub fn estimate_body_input_tokens(body: &Value, family: Family, cfg: &Estimation
     (tokens * cfg.safety_multiplier).ceil() as u64
 }
 
+/// Estimate input tokens for an OpenAI-compatible embeddings body.
+///
+/// `input` may be a string, an array of strings, an array of token ids, or an
+/// array of token-id arrays. Strings use `chars_per_token`; token ids count 1:1.
+/// Other fields (`model`, `encoding_format`, `dimensions`, `user`) are not billed.
+pub fn estimate_embedding_input_tokens(body: &Value, cfg: &EstimationConfig) -> u64 {
+    fn walk(node: &Value, chars: &mut usize, ids: &mut u64) {
+        match node {
+            Value::String(s) => *chars += s.chars().count(),
+            Value::Number(_) => *ids += 1,
+            Value::Array(items) => items.iter().for_each(|i| walk(i, chars, ids)),
+            _ => {}
+        }
+    }
+    let mut chars = 0_usize;
+    let mut ids = 0_u64;
+    if let Some(input) = body.get("input") {
+        walk(input, &mut chars, &mut ids);
+    }
+    let tokens = chars as f64 / cfg.chars_per_token + ids as f64;
+    (tokens * cfg.safety_multiplier).ceil() as u64
+}
+
+/// Estimate input tokens for any supported wire API body.
+pub fn estimate_request_input_tokens(
+    api: WireApi,
+    body: &Value,
+    family: Family,
+    cfg: &EstimationConfig,
+) -> u64 {
+    match api {
+        WireApi::OpenaiEmbeddings => estimate_embedding_input_tokens(body, cfg),
+        _ => estimate_body_input_tokens(body, family, cfg),
+    }
+}
+
 /// Extract or default the max output tokens cap for `api` and `dep`.
+///
+/// Embeddings produce no output tokens, so they reserve none.
 pub fn output_cap(api: WireApi, body: &Map<String, Value>, dep: &Deployment) -> u64 {
     let val = match api {
+        WireApi::OpenaiEmbeddings => return 0,
         WireApi::OpenaiResponses => body.get("max_output_tokens").and_then(Value::as_u64),
         WireApi::AnthropicMessages => body.get("max_tokens").and_then(Value::as_u64),
         WireApi::GenaiGenerateContent => {
@@ -183,6 +222,7 @@ pub fn output_cap(api: WireApi, body: &Map<String, Value>, dep: &Deployment) -> 
 pub fn inject_output_cap(api: WireApi, body: &mut Map<String, Value>, dep: &Deployment) {
     let cap = output_cap(api, body, dep);
     match api {
+        WireApi::OpenaiEmbeddings => {}
         WireApi::OpenaiResponses => {
             body.insert("max_output_tokens".into(), Value::from(cap));
         }
@@ -220,88 +260,124 @@ pub fn inject_output_cap(api: WireApi, body: &mut Map<String, Value>, dep: &Depl
     }
 }
 
-/// Parse actual token usage from a non-streaming provider JSON response.
-pub fn extract_usage(api: WireApi, data: &Value) -> Usage {
+/// Token counts a provider reported, field by field.
+///
+/// A count is `None` when the field is missing, `null`, a string or otherwise not a
+/// non-negative integer. [`UsageReport::resolve`] then falls back to the reservation for
+/// that field, never to zero, so a malformed usage block cannot make a call free.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UsageReport {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub reasoning_tokens: u64,
+    pub cached_input_tokens: u64,
+    /// A secondary count (for example an Anthropic cache field) was present but not a number.
+    pub uncertain: bool,
+    /// Lower bound for a missing input count (for example reported cache tokens).
+    pub input_floor: u64,
+}
+
+impl UsageReport {
+    /// Fill missing core counts from the reservation. Returns the usage to settle on and
+    /// whether any part of it is estimated.
+    pub fn resolve(self, reserved_input: u64, reserved_output: u64) -> (Usage, bool) {
+        let estimated =
+            self.input_tokens.is_none() || self.output_tokens.is_none() || self.uncertain;
+        let input = self
+            .input_tokens
+            .unwrap_or_else(|| reserved_input.max(self.input_floor));
+        let usage = Usage {
+            input_tokens: input,
+            output_tokens: self.output_tokens.unwrap_or(reserved_output),
+            reasoning_tokens: self.reasoning_tokens,
+            cached_input_tokens: self.cached_input_tokens.min(input),
+        };
+        (usage, estimated)
+    }
+}
+
+fn count(map: Option<&Map<String, Value>>, key: &str) -> Option<u64> {
+    map.and_then(|m| m.get(key)).and_then(Value::as_u64)
+}
+
+/// An optional secondary count: `(value, uncertain)`. Absent or `null` is 0; any other
+/// non-number is 0 but uncertain, so the call is marked estimated.
+fn optional_count(map: Option<&Map<String, Value>>, key: &str) -> (u64, bool) {
+    match map.and_then(|m| m.get(key)) {
+        None | Some(Value::Null) => (0, false),
+        Some(v) => v.as_u64().map_or((0, true), |n| (n, false)),
+    }
+}
+
+fn nested_count(map: Option<&Map<String, Value>>, outer: &str, key: &str) -> Option<u64> {
+    map.and_then(|m| m.get(outer)).and_then(|d| d.get(key)).and_then(Value::as_u64)
+}
+
+/// Parse token usage from a non-streaming provider JSON response (or an Anthropic
+/// `message` object). Every field is read as a number before it is used.
+pub fn extract_usage(api: WireApi, data: &Value) -> UsageReport {
     match api {
+        WireApi::OpenaiEmbeddings => {
+            let u = data.get("usage").and_then(Value::as_object);
+            UsageReport {
+                input_tokens: count(u, "prompt_tokens").or_else(|| count(u, "total_tokens")),
+                // Embeddings produce no output tokens.
+                output_tokens: Some(0),
+                ..UsageReport::default()
+            }
+        }
         WireApi::OpenaiResponses => {
             let u = data.get("usage").and_then(Value::as_object);
-            Usage {
-                input_tokens: u.and_then(|m| m.get("input_tokens")).and_then(Value::as_u64).unwrap_or(0),
-                output_tokens: u.and_then(|m| m.get("output_tokens")).and_then(Value::as_u64).unwrap_or(0),
-                reasoning_tokens: u
-                    .and_then(|m| m.get("output_tokens_details"))
-                    .and_then(|d| d.get("reasoning_tokens"))
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0),
-                cached_input_tokens: u
-                    .and_then(|m| m.get("input_tokens_details"))
-                    .and_then(|d| d.get("cached_tokens"))
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0),
+            UsageReport {
+                input_tokens: count(u, "input_tokens"),
+                output_tokens: count(u, "output_tokens"),
+                reasoning_tokens: nested_count(u, "output_tokens_details", "reasoning_tokens").unwrap_or(0),
+                cached_input_tokens: nested_count(u, "input_tokens_details", "cached_tokens").unwrap_or(0),
+                ..UsageReport::default()
             }
         }
         WireApi::AnthropicMessages => {
             let u = data.get("usage").and_then(Value::as_object);
-            let input = u.and_then(|m| m.get("input_tokens")).and_then(Value::as_u64).unwrap_or(0);
-            let cache_read = u
-                .and_then(|m| m.get("cache_read_input_tokens"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            let cache_create = u
-                .and_then(|m| m.get("cache_creation_input_tokens"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            Usage {
-                input_tokens: input + cache_read + cache_create,
-                output_tokens: u.and_then(|m| m.get("output_tokens")).and_then(Value::as_u64).unwrap_or(0),
+            let (cache_read, bad_read) = optional_count(u, "cache_read_input_tokens");
+            let (cache_create, bad_create) = optional_count(u, "cache_creation_input_tokens");
+            UsageReport {
+                // An overflowing sum is not a real count: fall back to the reservation.
+                input_tokens: count(u, "input_tokens")
+                    .and_then(|i| i.checked_add(cache_read)?.checked_add(cache_create)),
+                output_tokens: count(u, "output_tokens"),
                 reasoning_tokens: 0,
                 cached_input_tokens: cache_read,
+                uncertain: bad_read || bad_create,
+                input_floor: cache_read.saturating_add(cache_create),
             }
         }
         WireApi::GenaiGenerateContent => {
             let u = data.get("usageMetadata").and_then(Value::as_object);
-            let thoughts = u
-                .and_then(|m| m.get("thoughtsTokenCount"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            let candidates = u
-                .and_then(|m| m.get("candidatesTokenCount"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            Usage {
-                input_tokens: u
-                    .and_then(|m| m.get("promptTokenCount"))
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0),
-                output_tokens: candidates + thoughts,
+            let prompt = count(u, "promptTokenCount");
+            let thoughts = count(u, "thoughtsTokenCount").unwrap_or(0);
+            // `candidatesTokenCount` can be absent on empty candidates; derive it from
+            // `totalTokenCount` when that is present.
+            let output = count(u, "candidatesTokenCount").map(|c| c.checked_add(thoughts)).unwrap_or_else(|| {
+                let total = count(u, "totalTokenCount")?;
+                total.checked_sub(prompt?)
+            });
+            UsageReport {
+                input_tokens: prompt,
+                output_tokens: output,
                 reasoning_tokens: thoughts,
-                cached_input_tokens: u
-                    .and_then(|m| m.get("cachedContentTokenCount"))
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0),
+                cached_input_tokens: count(u, "cachedContentTokenCount").unwrap_or(0),
+                ..UsageReport::default()
             }
         }
         WireApi::GenaiInteractions => {
             let u = data.get("usage").and_then(Value::as_object);
-            let thoughts = u
-                .and_then(|m| m.get("total_thought_tokens"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            let output = u
-                .and_then(|m| m.get("total_output_tokens"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            Usage {
-                input_tokens: u
-                    .and_then(|m| m.get("total_input_tokens"))
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0),
-                output_tokens: output + thoughts,
+            let thoughts = count(u, "total_thought_tokens").unwrap_or(0);
+            UsageReport {
+                input_tokens: count(u, "total_input_tokens"),
+                output_tokens: count(u, "total_output_tokens").and_then(|o| o.checked_add(thoughts)),
                 reasoning_tokens: thoughts,
-                cached_input_tokens: u
-                    .and_then(|m| m.get("total_cached_tokens"))
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0),
+                cached_input_tokens: count(u, "total_cached_tokens").unwrap_or(0),
+                ..UsageReport::default()
             }
         }
     }
@@ -347,8 +423,8 @@ mod tests {
             }
         });
         let u = extract_usage(WireApi::OpenaiResponses, &oa);
-        assert_eq!(u.input_tokens, 120);
-        assert_eq!(u.output_tokens, 45);
+        assert_eq!(u.input_tokens, Some(120));
+        assert_eq!(u.output_tokens, Some(45));
         assert_eq!(u.cached_input_tokens, 20);
         assert_eq!(u.reasoning_tokens, 10);
 
@@ -361,8 +437,106 @@ mod tests {
             }
         });
         let u2 = extract_usage(WireApi::AnthropicMessages, &an);
-        assert_eq!(u2.input_tokens, 105);
+        assert_eq!(u2.input_tokens, Some(105));
         assert_eq!(u2.cached_input_tokens, 90);
-        assert_eq!(u2.output_tokens, 30);
+        assert_eq!(u2.output_tokens, Some(30));
+        assert_eq!(u2.resolve(1, 1), (Usage { input_tokens: 105, output_tokens: 30, reasoning_tokens: 0, cached_input_tokens: 90 }, false));
+    }
+
+    #[test]
+    fn partial_or_non_numeric_usage_falls_back_to_the_reservation_per_field() {
+        // Anthropic with input but no output: output falls back to the reserved cap, not 0.
+        let an = json!({"usage": {"input_tokens": 40}});
+        let (u, estimated) = extract_usage(WireApi::AnthropicMessages, &an).resolve(99, 512);
+        assert_eq!((u.input_tokens, u.output_tokens, estimated), (40, 512, true));
+        // Non-numeric input on Responses: input falls back, output is kept.
+        let oa = json!({"usage": {"input_tokens": "120", "output_tokens": 45}});
+        let (u, estimated) = extract_usage(WireApi::OpenaiResponses, &oa).resolve(150, 900);
+        assert_eq!((u.input_tokens, u.output_tokens, estimated), (150, 45, true));
+        // Gemini without candidatesTokenCount: derived from totalTokenCount.
+        let gm = json!({"usageMetadata": {"promptTokenCount": 10, "totalTokenCount": 25}});
+        let (u, estimated) = extract_usage(WireApi::GenaiGenerateContent, &gm).resolve(1, 1);
+        assert_eq!((u.input_tokens, u.output_tokens, estimated), (10, 15, false));
+    }
+
+    #[test]
+    fn overflowing_usage_sums_fall_back_to_the_reservation() {
+        let an = json!({"usage": {"input_tokens": u64::MAX, "cache_read_input_tokens": 1, "output_tokens": 5}});
+        let (u, estimated) = extract_usage(WireApi::AnthropicMessages, &an).resolve(100, 200);
+        assert_eq!((u.input_tokens, u.output_tokens, estimated), (100, 5, true));
+        let gm = json!({"usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": u64::MAX, "thoughtsTokenCount": 1}});
+        let (u, estimated) = extract_usage(WireApi::GenaiGenerateContent, &gm).resolve(100, 200);
+        assert_eq!((u.output_tokens, estimated), (200, true));
+        let gi = json!({"usage": {"total_input_tokens": 3, "total_output_tokens": u64::MAX, "total_thought_tokens": 1}});
+        let (u, estimated) = extract_usage(WireApi::GenaiInteractions, &gi).resolve(100, 200);
+        assert_eq!((u.output_tokens, estimated), (200, true));
+    }
+
+    #[test]
+    fn anthropic_non_numeric_cache_fields_mark_usage_estimated() {
+        // Present but not a number: counted as 0 but the call is marked estimated.
+        let an = json!({"usage": {"input_tokens": 10, "cache_read_input_tokens": "90", "output_tokens": 5}});
+        let (u, estimated) = extract_usage(WireApi::AnthropicMessages, &an).resolve(100, 200);
+        assert_eq!((u.input_tokens, estimated), (10, true));
+        // `null` cache fields are treated as absent.
+        let an = json!({"usage": {"input_tokens": 10, "cache_read_input_tokens": null, "output_tokens": 5}});
+        assert!(!extract_usage(WireApi::AnthropicMessages, &an).resolve(100, 200).1);
+        // Missing input: the fallback is at least the reported cache tokens.
+        let an = json!({"usage": {"cache_read_input_tokens": 500, "cache_creation_input_tokens": 20, "output_tokens": 5}});
+        let (u, estimated) = extract_usage(WireApi::AnthropicMessages, &an).resolve(100, 200);
+        assert_eq!((u.input_tokens, u.cached_input_tokens, estimated), (520, 500, true));
+        let (u, _) = extract_usage(WireApi::AnthropicMessages, &an).resolve(900, 200);
+        assert_eq!(u.input_tokens, 900);
+    }
+
+    #[test]
+    fn embedding_estimate_counts_only_input_strings_and_token_ids() {
+        let cfg = EstimationConfig::default();
+        // 35 chars / 3.5 = 10 tokens; * 1.15 safety = 11.5 -> 12.
+        let single = json!({"model": "m", "input": "a".repeat(35), "encoding_format": "float"});
+        assert_eq!(estimate_embedding_input_tokens(&single, &cfg), 12);
+        let batch = json!({"input": ["a".repeat(35), "a".repeat(35)], "dimensions": 256});
+        assert_eq!(estimate_embedding_input_tokens(&batch, &cfg), 23);
+        // Token-id arrays count one token per id: 10 ids * 1.15 = 11.5 -> 12.
+        let ids = json!({"input": [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]});
+        assert_eq!(estimate_embedding_input_tokens(&ids, &cfg), 12);
+        assert_eq!(estimate_embedding_input_tokens(&json!({}), &cfg), 0);
+        assert_eq!(
+            estimate_request_input_tokens(WireApi::OpenaiEmbeddings, &single, Family::Gpt, &cfg),
+            12
+        );
+    }
+
+    #[test]
+    fn extract_usage_parses_openai_embeddings() {
+        let body = json!({"object": "list", "usage": {"prompt_tokens": 321, "total_tokens": 321}});
+        let u = extract_usage(WireApi::OpenaiEmbeddings, &body);
+        assert_eq!(u.input_tokens, Some(321));
+        assert_eq!(u.output_tokens, Some(0));
+        let total_only = json!({"usage": {"total_tokens": 7}});
+        assert_eq!(extract_usage(WireApi::OpenaiEmbeddings, &total_only).input_tokens, Some(7));
+        // A null or string `prompt_tokens` must not shadow a numeric `total_tokens`.
+        for prompt in [Value::Null, json!("812")] {
+            let body = json!({"usage": {"prompt_tokens": prompt, "total_tokens": 812}});
+            let (u, estimated) = extract_usage(WireApi::OpenaiEmbeddings, &body).resolve(900, 0);
+            assert_eq!((u.input_tokens, estimated), (812, false));
+        }
+        // Both non-numeric: the reservation, marked estimated.
+        let bad = json!({"usage": {"prompt_tokens": "812", "total_tokens": null}});
+        assert_eq!(extract_usage(WireApi::OpenaiEmbeddings, &bad).resolve(900, 0).0.input_tokens, 900);
+        // No usage block, an empty one, or a non-JSON body: no actual usage to settle on.
+        for api in [
+            WireApi::OpenaiEmbeddings,
+            WireApi::OpenaiResponses,
+            WireApi::AnthropicMessages,
+            WireApi::GenaiGenerateContent,
+            WireApi::GenaiInteractions,
+        ] {
+            for body in [json!({"object": "list", "data": []}), json!({"usage": {}, "usageMetadata": {}}), Value::Null] {
+                let (u, estimated) = extract_usage(api, &body).resolve(77, 88);
+                assert!(estimated, "{api:?} {body}");
+                assert_eq!(u.input_tokens, 77);
+            }
+        }
     }
 }

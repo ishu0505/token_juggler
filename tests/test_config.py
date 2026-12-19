@@ -138,3 +138,45 @@ def test_from_config_on_a_missing_file_says_how_to_create_one(tmp_path):
 
     with pytest.raises(ConfigError, match="tokenjuggler init"):
         TokenJuggler.from_config(tmp_path / "nope.yaml")
+
+
+def test_embedding_deployments_parse_but_route_only_through_the_gateway(tmp_path):
+    # The Rust gateway serves `openai_embeddings`; a shared central config with
+    # such a deployment must still load in Python, without routing it here.
+    path = tmp_path / "embed.yaml"
+    path.write_text(
+        "accounts:\n"
+        "  oa: {provider: openai, api_key_env: OPENAI_API_KEY}\n"
+        "models:\n"
+        "  narrative-embed:\n"
+        "    family: gpt\n"
+        "    price: {input_per_mtok: 0.02, output_per_mtok: 0.0}\n"
+        "    deployments:\n"
+        "      - {account: oa, model_id: text-embedding-3-small, api: openai_embeddings}\n"
+        "  chat:\n"
+        "    family: gpt\n"
+        "    deployments:\n"
+        "      - {account: oa, model_id: gpt-5.4}\n"
+    )
+    config = load_config(path)
+    assert config.models["narrative-embed"].deployments[0].api is WireApi.OPENAI_EMBEDDINGS
+    registry = Registry(config, environ=ALL_CREDS)
+    assert "narrative-embed@oa" not in registry.deployments
+    assert "Rust gateway" in registry.unavailable["narrative-embed@oa"]
+    assert "chat@oa" in registry.deployments
+
+
+def test_retry_enabled_without_embeddings_deployments_warns(monkeypatch):
+    from tokenjuggler import registry as reg
+
+    warnings = []
+    monkeypatch.setattr(reg.log, "warning", lambda msg, *a: warnings.append(msg % a if a else msg))
+    raw = load_config(EXAMPLE).model_dump()
+    raw["defaults"]["retry"]["enabled"] = True
+    Registry(Config.model_validate(raw), environ=ALL_CREDS)
+    assert any("retry.enabled has no effect" in w for w in warnings)
+
+    warnings.clear()
+    raw["defaults"]["retry"]["enabled"] = False
+    Registry(Config.model_validate(raw), environ=ALL_CREDS)
+    assert not any("retry.enabled" in w for w in warnings)

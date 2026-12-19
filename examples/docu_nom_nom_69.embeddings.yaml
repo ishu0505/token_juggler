@@ -1,0 +1,50 @@
+# Gateway sample for Docu Nom Nom narrative-block embeddings (G-011 Stage 3A, T-015).
+# Callers POST OpenAI-compatible bodies to /v1/embeddings with their gateway key and
+# X-TokenJuggler-Job-Id. Provider credentials live in the gateway environment.
+#
+# Fail over only between deployments that serve the SAME embedding model: vectors from
+# different models (or different `dimensions`) are not comparable in one index.
+namespace: tj-docu-nom-embed
+redis:
+  url_env: REDIS_URL
+defaults:
+  max_wait_seconds: 45
+  # Retry a deployment after its 429 cooldown when every route returned 429. The burst
+  # test needs this for 0 caller-visible 429s (see experiments/EXPERIMENTS.agentk.md).
+  # The gateway applies same-deployment retry to embeddings only; generation routes keep
+  # one attempt per deployment. A gateway image built before this change rejects
+  # `api: openai_embeddings`, so rebuild it before loading this file.
+  retry:
+    enabled: true
+    max_attempts: 3
+accounts:
+  openai_primary:
+    provider: openai
+    api_key_env: OPENAI_EMBED_API_KEY
+  openai_backup:
+    provider: openai
+    api_key_env: OPENAI_EMBED_BACKUP_API_KEY
+models:
+  narrative-embed:
+    family: gpt
+    capabilities: [text]
+    price:
+      input_per_mtok: 0.02
+      output_per_mtok: 0.0
+    routing:
+      strategy: priority
+    deployments:
+      # Set these to your provider tier. Embeddings reserve input tokens only.
+      - account: openai_primary
+        model_id: text-embedding-3-small
+        api: openai_embeddings
+        limits: { rpm: 3000, input_tpm: 1000000, max_concurrent: 16 }
+      - account: openai_backup
+        model_id: text-embedding-3-small
+        api: openai_embeddings
+        limits: { rpm: 3000, input_tpm: 1000000, max_concurrent: 16 }
+profiles:
+  docu-nom-embed:
+    accounts: [openai_primary, openai_backup]
+projects:
+  docu_nom_nom_69: {}

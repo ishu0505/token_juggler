@@ -17,11 +17,14 @@ pure-Python `tokenjuggler` library (`D-002`).
 | `src/registry.rs` | Env credential resolution and routable deployments |
 | `src/central.rs` | Central `{ns}:config` Redis reader and atomic snapshot reload |
 | `src/limiter.rs` | Atomic Redis Lua `acquire`/`settle`/`renew`/`cooldown` + timeout rollback |
-| `src/estimate.rs` | Pre-call body token estimator, output cap injection, usage parsers |
+| `src/estimate.rs` | Pre-call token estimators (incl. embeddings `input`), output cap injection, usage parsers |
 | `src/tracking.rs` | Cost calculation and `UsageWrite` rollup/stream payloads |
 | `src/auth.rs` | Caller API key auth mapping to `(project, environment, profile, task_id, job_id)` |
-| `src/proxy.rs` | Axum wire-API proxy, failover, and RAII SSE stream settlement guard |
+| `src/proxy.rs` | Axum wire-API proxy (incl. OpenAI-compatible embeddings), failover, embeddings-only retry, `x-tokenjuggler-*` telemetry headers, RAII SSE settlement |
 | `src/anthropic_sse.rs` | Anthropic stream usage for quota settlement |
+| `tests/redis_parity.rs` | Lua key-schema parity; live-Redis failover test (`--ignored`) |
+| `tests/embeddings_burst.rs` | G-011 embedding burst: pacing, 429 failover, per-job cost (`--ignored`, needs Redis) |
+| `tests/proxy_regressions.rs` | PR #5 review regressions: missing usage, forged headers, retry deadline, max_wait 0 failover, 429 refund, body-cut backoff (`--ignored`) |
 
 ## Run & Check
 

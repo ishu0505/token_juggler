@@ -184,6 +184,11 @@ class Registry:
                         "models; set `api:` on the deployment"
                     )
                     continue
+                if api not in _SDK:
+                    self.unavailable[dep_id] = (
+                        f"{api} is served by the Rust gateway only, not the Python library"
+                    )
+                    continue
                 if missing := sdk_missing(api):
                     self.unavailable[dep_id] = missing
                     continue
@@ -222,6 +227,14 @@ class Registry:
                 deployments=tuple(built),
                 routing=model_cfg.routing,
                 max_output_tokens=max_out,
+            )
+        if defaults.retry.enabled and not any(
+            dep.api is WireApi.OPENAI_EMBEDDINGS
+            for model in self.config.models.values() for dep in model.deployments
+        ):
+            log.warning(
+                "defaults.retry.enabled has no effect: same-deployment retry applies only to "
+                "openai_embeddings deployments (D-003), and this config has none"
             )
         if self.unavailable:
             log.warning(
