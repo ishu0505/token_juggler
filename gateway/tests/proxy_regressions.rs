@@ -205,6 +205,11 @@ models:
         header(&first, "x-tokenjuggler-job-id").as_deref(),
         Some("job-real")
     );
+    // Round 2: the caller is told the token and cost headers are the reservation.
+    assert_eq!(
+        header(&first, "x-tokenjuggler-usage-estimated").as_deref(),
+        Some("true")
+    );
 
     let entries: redis::streams::StreamRangeReply =
         conn.xrange_all(format!("{{{ns}}}:calls")).await.unwrap();
@@ -371,6 +376,11 @@ models:
         header(&first, "x-tokenjuggler-input-tokens").as_deref(),
         Some("800")
     );
+    assert_eq!(
+        header(&first, "x-tokenjuggler-usage-estimated"),
+        None,
+        "reported usage is not estimated"
+    );
     // About 1x usage (800) is charged, so another 920-token call still fits (800 + 920 <= 1900).
     let second = post_json(gw, "/v1/embeddings", Some("job-a"), body).await;
     assert_eq!(second.status(), 200);
@@ -418,5 +428,53 @@ models:
     assert!(
         gap >= 0.3,
         "retried after {gap:.3}s, expected >= 0.3s backoff"
+    );
+}
+
+/// Round 2, lead 4: failover to an untried deployment ignored the deadline, so a request
+/// could take about max_wait + n x request_timeout.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires live Redis at REDIS_URL"]
+async fn failover_does_not_start_after_the_deadline() {
+    let (mock, ma) = spawn_mock(Mode::Slow).await;
+    let yaml = format!(
+        r#"
+namespace: {ns}
+defaults:
+  max_wait_seconds: 0.5
+  request_timeout_seconds: 1
+accounts:
+  an1: {{ provider: anthropic, api_key_env: K, base_url: "http://{ma}" }}
+  an2: {{ provider: anthropic, api_key_env: K, base_url: "http://{ma}" }}
+models:
+  claude:
+    family: claude
+    routing: {{ strategy: priority }}
+    deployments:
+      - {{ account: an1, model_id: claude-x, api: anthropic_messages }}
+      - {{ account: an2, model_id: claude-x, api: anthropic_messages }}
+"#,
+        ns = ns()
+    );
+    let (gw, _conn) = spawn_gateway(&yaml).await;
+    let t0 = Instant::now();
+    let res = post_json(
+        gw,
+        "/v1/messages",
+        Some("job-1"),
+        json!({"model": "claude", "max_tokens": 100, "messages": [{"role": "user", "content": "hi"}]}),
+    )
+    .await;
+    let elapsed = t0.elapsed().as_secs_f64();
+    assert_eq!(res.status(), 502);
+    tokio::time::sleep(Duration::from_millis(1_600)).await;
+    assert_eq!(
+        mock.hits.load(Ordering::SeqCst),
+        1,
+        "failover started after the deadline"
+    );
+    assert!(
+        elapsed <= 0.5 + 1.0 + 0.3,
+        "elapsed {elapsed:.2}s > max_wait + one request_timeout"
     );
 }

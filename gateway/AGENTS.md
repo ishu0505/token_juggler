@@ -24,7 +24,7 @@ pure-Python `tokenjuggler` library (`D-002`).
 | `src/anthropic_sse.rs` | Anthropic stream usage for quota settlement |
 | `tests/redis_parity.rs` | Lua key-schema parity; live-Redis failover test (`--ignored`) |
 | `tests/embeddings_burst.rs` | G-011 embedding burst: pacing, 429 failover, per-job cost (`--ignored`, needs Redis) |
-| `tests/proxy_regressions.rs` | PR #5 review regressions: missing usage, forged headers, retry deadline, 429 refund, body-cut backoff (`--ignored`) |
+| `tests/proxy_regressions.rs` | PR #5 review regressions: missing usage, forged headers, retry and failover deadline, 429 refund, body-cut backoff (`--ignored`) |
 
 ## Run & Check
 

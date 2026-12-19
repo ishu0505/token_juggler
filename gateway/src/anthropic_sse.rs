@@ -48,7 +48,13 @@ impl AnthropicSseUsage {
         };
         match event.get("type").and_then(Value::as_str) {
             Some("message_start") if event["message"]["usage"]["input_tokens"].is_u64() => {
-                self.input = extract_usage(WireApi::AnthropicMessages, &event["message"]);
+                let report = extract_usage(WireApi::AnthropicMessages, &event["message"]);
+                self.input = report.input_tokens.map(|input_tokens| Usage {
+                    input_tokens,
+                    output_tokens: 0,
+                    reasoning_tokens: 0,
+                    cached_input_tokens: report.cached_input_tokens.min(input_tokens),
+                });
             }
             Some("message_delta") => {
                 if let Some(output) = event["usage"]["output_tokens"].as_u64() {

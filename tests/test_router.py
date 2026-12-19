@@ -2,6 +2,7 @@
 when one fails, and whether usage and cost land in the tracker."""
 
 import asyncio
+import dataclasses
 
 import pytest
 from pydantic import BaseModel
@@ -148,10 +149,13 @@ async def test_all_routes_failing_raises_with_every_attempt_listed():
     assert [a.outcome for a in info.value.attempts] == ["transient", "deployment_error"]
 
 
-async def test_opt_in_retry_tries_the_same_route_again():
+async def test_retry_never_resends_generation_to_the_same_route():
+    # Matches the Rust gateway (D-003): with retry on, generation still gets one attempt
+    # per deployment and fails over; only embeddings may retry the same deployment.
     registry = make_registry(limits={"rps": 100})
     raw = registry.config.model_dump()
     raw["defaults"]["retry"] = {"enabled": True, "max_attempts": 2, "base_delay_seconds": 0.01}
+    from tokenjuggler.router import _attempts_allowed
     from tokenjuggler.settings import Config
 
     fake = FakeAdapter({"m-a": [Transient, "ok"]})
@@ -159,8 +163,13 @@ async def test_opt_in_retry_tries_the_same_route_again():
                     adapters={api: fake for api in WireApi},
                     environ={"KEY_A": "a", "KEY_B": "b"})
     r = await tj.generate("m", "hi")
-    assert r.deployment == "m@a"
-    assert fake.calls == ["m-a", "m-a"]
+    assert r.deployment == "m@b"
+    assert fake.calls == ["m-a", "m-b"]
+
+    retry = tj.router._defaults.retry
+    dep = registry.deployments["m@a"]
+    assert _attempts_allowed(retry, dep) == 1
+    assert _attempts_allowed(retry, dataclasses.replace(dep, api=WireApi.OPENAI_EMBEDDINGS)) == 2
 
 
 class City(BaseModel):

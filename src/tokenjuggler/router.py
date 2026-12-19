@@ -38,6 +38,7 @@ from tokenjuggler.adapters import (
 from tokenjuggler.estimate import estimate_input_tokens, reservation_cost
 from tokenjuggler.limiter import Cost, Limiter
 from tokenjuggler.registry import Deployment, Model, Registry
+from tokenjuggler.settings import WireApi
 from tokenjuggler.tracking import CallRecord, Tracker, cost_usd
 from tokenjuggler.types import Attempt, Request, Response, Usage
 from tokenjuggler.utils.logger import get_logger
@@ -113,8 +114,7 @@ class Router:
         input_estimates: dict = {}
 
         def usable(dep: Deployment) -> bool:
-            allowed = retry.max_attempts if retry.enabled else 1
-            return failures.get(dep.id, 0) < allowed
+            return failures.get(dep.id, 0) < _attempts_allowed(retry, dep)
 
         while True:
             shortest_wait: float | None = None
@@ -223,7 +223,7 @@ class Router:
                 log.error("%s failed (%s); benched", dep.id, error)
             elif isinstance(error, Transient):
                 log.warning("%s transient failure: %s", dep.id, error)
-                if self._defaults.retry.enabled:
+                if failures[dep.id] < _attempts_allowed(self._defaults.retry, dep):
                     await asyncio.sleep(self._backoff(failures[dep.id]))
             return None
         except BaseException as error:
@@ -311,3 +311,16 @@ def _parse(request: Request, text: str, truncated: bool):
     except ValueError as exc:
         log.warning("response did not match %s: %s", schema.__name__, exc)
         return None
+
+
+def _attempts_allowed(retry, dep: Deployment) -> int:
+    """Same-deployment attempts per request, matching the Rust gateway (D-003).
+
+    Only idempotent embeddings are retried on the same deployment. Generation may
+    already have been processed and billed upstream when a timeout or broken reply
+    arrives, so it gets one attempt per deployment and then fails over.
+    """
+    if retry.enabled and dep.api is WireApi.OPENAI_EMBEDDINGS:
+        return max(retry.max_attempts, 1)
+    return 1
+

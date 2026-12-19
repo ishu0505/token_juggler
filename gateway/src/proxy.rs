@@ -265,8 +265,9 @@ async fn route_generation(
     let initial_snap = state.snapshots.load();
     let deadline =
         Instant::now() + Duration::from_secs_f64(initial_snap.registry.config.defaults.max_wait_seconds);
-    // Failed attempts per deployment this request. Untried deployments stay eligible (failover);
-    // a failed one is retried only within `attempts_allowed` and before `deadline`.
+    // Failed attempts per deployment this request. After the first attempt, no new attempt
+    // (failover or retry) starts at or after `deadline`; a failed deployment is retried only
+    // within `attempts_allowed`.
     let mut failures: HashMap<String, usize> = HashMap::new();
     let mut attempts: usize = 0;
     let mut last_error_response: Option<Response> = None;
@@ -298,12 +299,12 @@ async fn route_generation(
             None => None,
         };
         let allowed = attempts_allowed(&cfg.defaults.retry, api);
-        let before_deadline = Instant::now() < deadline;
+        let may_start = attempts == 0 || Instant::now() < deadline;
         let candidates: Vec<Deployment> = model.deployments.iter()
             .filter(|d| d.api == api)
             .filter(|d| {
                 let failed = failures.get(&d.id).copied().unwrap_or(0);
-                failed == 0 || (failed < allowed && before_deadline)
+                may_start && failed < allowed
             })
             .filter(|d| profile.is_none_or(|p| p.allows(&d.id, &d.account)))
             .cloned().collect();
@@ -497,15 +498,11 @@ async fn route_generation(
 
         if status == reqwest::StatusCode::OK {
             let parsed: Value = serde_json::from_slice(&resp_bytes).unwrap_or(Value::Null);
-            // No usage block (or a non-JSON body): settle on the reservation and mark it
-            // estimated, as the stream guard does, so the call still counts against quota.
-            let actual = extract_usage(api, &parsed);
-            let usage = actual.unwrap_or(Usage {
-                input_tokens: hold.cost.input_tokens,
-                output_tokens: hold.cost.output_tokens,
-                reasoning_tokens: 0,
-                cached_input_tokens: 0,
-            });
+            // Any count the provider did not report as a number (missing block, missing or
+            // non-numeric field, non-JSON body) settles on the reservation for that field and
+            // marks the call estimated, so it still counts against quota and is never free.
+            let (usage, estimated) = extract_usage(api, &parsed)
+                .resolve(hold.cost.input_tokens, hold.cost.output_tokens);
             let rec = settle_success(
                 &state.limiter,
                 &hold,
@@ -514,7 +511,7 @@ async fn route_generation(
                 started,
                 overhead_ms,
                 "ok",
-                actual.is_none(),
+                estimated,
             )
             .await;
             hold_guard.disarm();
@@ -889,6 +886,10 @@ fn insert_telemetry_headers(headers: &mut HeaderMap, rec: &CallRecord, attempts:
     if let Some(job_id) = &rec.job_id {
         put("x-tokenjuggler-job-id", job_id.clone());
     }
+    if rec.usage_estimated {
+        // Token and cost headers above are the reservation, not provider-reported usage.
+        put("x-tokenjuggler-usage-estimated", "true".to_string());
+    }
 }
 
 async fn settle_failure(
@@ -1240,6 +1241,11 @@ models:
         assert_eq!(headers["x-tokenjuggler-attempts"], "2");
         assert_eq!(headers["x-tokenjuggler-input-tokens"], "1000");
         assert_eq!(headers["x-tokenjuggler-deployment"], "narrative-embed@oa");
+        assert!(headers.get("x-tokenjuggler-usage-estimated").is_none());
+        let estimated = CallRecord { usage_estimated: true, ..rec };
+        let mut headers = HeaderMap::new();
+        insert_telemetry_headers(&mut headers, &estimated, 1);
+        assert_eq!(headers["x-tokenjuggler-usage-estimated"], "true");
     }
 }
 
