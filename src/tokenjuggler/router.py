@@ -35,6 +35,7 @@ from tokenjuggler.adapters import (
     RateLimited,
     Transient,
 )
+from tokenjuggler.adapters.base import settled_usage
 from tokenjuggler.estimate import estimate_input_tokens, reservation_cost
 from tokenjuggler.limiter import Cost, Limiter
 from tokenjuggler.registry import Deployment, Model, Registry
@@ -246,10 +247,12 @@ class Router:
 
         latency = (time.perf_counter() - started) * 1000
         timing["provider"] = latency
-        cost = cost_usd(dep.price, result.usage)
+        usage, estimated = settled_usage(result, hold.cost)
+        cost = cost_usd(dep.price, usage)
         record = CallRecord(
             project=self.limiter.project, model=dep.model, deployment=dep.id,
-            provider=dep.provider.value, outcome="ok", usage=result.usage, cost_usd=cost,
+            provider=dep.provider.value, outcome="ok", usage=usage, cost_usd=cost,
+            usage_estimated=estimated,
             latency_ms=latency, job_id=request.job_id, task_id=request.task_id,
             # Overhead so far; the settle below is the only part not yet counted.
             overhead_ms=timing["limiter"],
@@ -257,7 +260,7 @@ class Router:
         t_settle = time.perf_counter()
         await self.limiter.settle(
             hold,
-            actual=Cost(result.usage.input_tokens, result.usage.output_tokens),
+            actual=Cost(usage.input_tokens, usage.output_tokens),
             usage=self.tracker.usage_write(record),
         )
         timing["settle"] += (time.perf_counter() - t_settle) * 1000
@@ -268,7 +271,7 @@ class Router:
             model=dep.model,
             deployment=dep.id,
             provider=dep.provider.value,
-            usage=result.usage,
+            usage=usage,
             cost_usd=cost,
             latency_ms=latency,
             truncated=result.truncated,
@@ -323,4 +326,3 @@ def _attempts_allowed(retry, dep: Deployment) -> int:
     if retry.enabled and dep.api is WireApi.OPENAI_EMBEDDINGS:
         return max(retry.max_attempts, 1)
     return 1
-

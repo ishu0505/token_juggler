@@ -2,7 +2,7 @@
   "experiment": "G-011 Stage 3A (T-015) embedding burst through the Rust gateway",
   "date": "2026-12-18",
   "base_commit": "c725a22",
-  "gateway_commit": "PR #5 after /interrogate rounds 1 and 2 (adds per-field usage fallback, usage-estimated header, deadline on every new attempt including failover)",
+  "gateway_commit": "PR #5 after /interrogate rounds 1-3 (round 3: untried deployments always eligible for failover; deadline bounds same-deployment retries only; overflow-safe usage sums)",
   "harness": "gateway/tests/embeddings_burst.rs (simulated OpenAI-compatible /v1/embeddings providers, Redis 7 in Docker, no real provider calls)",
   "command": "REDIS_URL=redis://127.0.0.1:16399/0 TJ_EMBED_BURST_OUT=<file> cargo test --test embeddings_burst -- --ignored --test-threads=1",
   "superseded_first_run_repeats": {
@@ -161,44 +161,44 @@
     "paced_burst is the hard gate (defaults.retry.enabled=true; same-deployment retry applies to embeddings only).",
     "paced_no_retry uses the gateway default (retry off): 2/256 requests per run got 429 when both deployments returned 429.",
     "unpaced_control removes gateway limits to show the simulated provider limits are real.",
-    "superseded_first_run_repeats: first PR commit; superseded_review_round1_repeats: after round-1 fixes."
+    "superseded_first_run_repeats: first PR commit; superseded_review_round1_repeats / superseded_review_round2_repeats: after rounds 1 and 2."
   ],
   "detail_last_run": {
     "paced_burst": {
       "caller": {
-        "failed_over_or_retried": 23,
+        "failed_over_or_retried": 26,
         "max_attempts_seen": 3,
         "ok": 256,
         "other_errors": 0,
-        "p50_ms": 5269.262,
-        "p95_ms": 9752.773,
-        "p99_ms": 9831.674,
+        "p50_ms": 3776.154,
+        "p95_ms": 10399.624,
+        "p99_ms": 11445.49,
         "unhandled_429": 0,
         "vectors_returned": 4096,
-        "wall_ms": 10805.092
+        "wall_ms": 11480.825
       },
       "providers": {
         "backup": {
-          "hits": 158,
+          "hits": 148,
           "injected_429": 11,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 147,
+          "ok": 137,
           "peak_in_flight": 8,
           "provider_concurrency_429": 0,
           "provider_rate_limit_429": 0,
-          "tokens_served": 264611
+          "tokens_served": 247395
         },
         "primary": {
-          "hits": 122,
-          "injected_429": 13,
+          "hits": 136,
+          "injected_429": 17,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 109,
+          "ok": 119,
           "peak_in_flight": 8,
           "provider_concurrency_429": 0,
           "provider_rate_limit_429": 0,
-          "tokens_served": 197525
+          "tokens_served": 214741
         }
       },
       "quota_accounting": {
@@ -249,10 +249,10 @@
           "job-14": 29017,
           "job-15": 28727
         },
-        "stream_entries": 280,
+        "stream_entries": 284,
         "stream_entries_missing_job_id": 0,
         "stream_ok": 256,
-        "stream_rate_limited": 24,
+        "stream_rate_limited": 28,
         "total_cost_usd": 0.00924272
       },
       "workload": {
@@ -281,39 +281,39 @@
     },
     "paced_no_retry": {
       "caller": {
-        "failed_over_or_retried": 28,
+        "failed_over_or_retried": 23,
         "max_attempts_seen": 2,
         "ok": 254,
         "other_errors": 0,
-        "p50_ms": 5257.767,
-        "p95_ms": 11353.262,
-        "p99_ms": 12815.098,
+        "p50_ms": 5042.225,
+        "p95_ms": 10289.44,
+        "p99_ms": 10385.489,
         "unhandled_429": 2,
         "vectors_returned": 4064,
-        "wall_ms": 13425.927
+        "wall_ms": 11348.141
       },
       "providers": {
         "backup": {
-          "hits": 165,
-          "injected_429": 11,
+          "hits": 171,
+          "injected_429": 8,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 154,
+          "ok": 163,
           "peak_in_flight": 8,
           "provider_concurrency_429": 0,
           "provider_rate_limit_429": 0,
-          "tokens_served": 277545
+          "tokens_served": 294317
         },
         "primary": {
-          "hits": 121,
-          "injected_429": 21,
+          "hits": 110,
+          "injected_429": 19,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 100,
+          "ok": 91,
           "peak_in_flight": 8,
           "provider_concurrency_429": 0,
           "provider_rate_limit_429": 0,
-          "tokens_served": 180928
+          "tokens_served": 164156
         }
       },
       "quota_accounting": {
@@ -364,10 +364,10 @@
           "job-14": 29017,
           "job-15": 28727
         },
-        "stream_entries": 286,
+        "stream_entries": 281,
         "stream_entries_missing_job_id": 0,
         "stream_ok": 254,
-        "stream_rate_limited": 32,
+        "stream_rate_limited": 27,
         "total_cost_usd": 0.00916946
       },
       "workload": {
@@ -396,65 +396,65 @@
     },
     "unpaced_control": {
       "caller": {
-        "failed_over_or_retried": 225,
+        "failed_over_or_retried": 221,
         "max_attempts_seen": 6,
-        "ok": 241,
+        "ok": 251,
         "other_errors": 0,
-        "p50_ms": 7232.357,
-        "p95_ms": 13365.065,
-        "p99_ms": 13392.889,
-        "unhandled_429": 15,
-        "vectors_returned": 3856,
-        "wall_ms": 14437.385
+        "p50_ms": 6304.363,
+        "p95_ms": 12411.159,
+        "p99_ms": 13462.488,
+        "unhandled_429": 5,
+        "vectors_returned": 4016,
+        "wall_ms": 13497.954
       },
       "providers": {
         "backup": {
-          "hits": 516,
+          "hits": 441,
           "injected_429": 0,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 120,
+          "ok": 125,
           "peak_in_flight": 10,
-          "provider_concurrency_429": 396,
-          "provider_rate_limit_429": 0,
-          "tokens_served": 217113
+          "provider_concurrency_429": 265,
+          "provider_rate_limit_429": 51,
+          "tokens_served": 225529
         },
         "primary": {
-          "hits": 477,
+          "hits": 465,
           "injected_429": 0,
           "limit_max_concurrent": 8,
           "limit_rps": 20.0,
-          "ok": 121,
-          "peak_in_flight": 10,
-          "provider_concurrency_429": 356,
-          "provider_rate_limit_429": 0,
-          "tokens_served": 217897
+          "ok": 126,
+          "peak_in_flight": 11,
+          "provider_concurrency_429": 297,
+          "provider_rate_limit_429": 42,
+          "tokens_served": 227558
         }
       },
       "quota_accounting": {
-        "header_input_tokens": 435010,
+        "header_input_tokens": 453087,
         "leaked_concurrency_holds": 0,
-        "provider_reported_input_tokens": 435010,
-        "redis_rollup_cost_micro_usd": 8697,
-        "redis_rollup_input_tokens": 435010
+        "provider_reported_input_tokens": 453087,
+        "redis_rollup_cost_micro_usd": 9059,
+        "redis_rollup_input_tokens": 453087
       },
       "scenario": "unpaced_control",
       "telemetry": {
-        "expected_cost_usd": 0.0087002,
+        "expected_cost_usd": 0.00906174,
         "jobs_with_cost": 16,
         "per_job_cost_matches_headers": true,
         "per_job_cost_usd": {
-          "job-00": 0.00050394,
-          "job-01": 0.00050556,
-          "job-02": 0.00054414,
+          "job-00": 0.00057548,
+          "job-01": 0.00057844,
+          "job-02": 0.0005803,
           "job-03": 0.00057916,
-          "job-04": 0.00057978,
-          "job-05": 0.000473,
-          "job-06": 0.00053788,
-          "job-07": 0.00053984,
-          "job-08": 0.00058072,
-          "job-09": 0.00050716,
-          "job-10": 0.0005038,
+          "job-04": 0.00054412,
+          "job-05": 0.00058254,
+          "job-06": 0.0005718,
+          "job-07": 0.00057658,
+          "job-08": 0.00054446,
+          "job-09": 0.00054434,
+          "job-10": 0.0005393,
           "job-11": 0.00057796,
           "job-12": 0.00057596,
           "job-13": 0.00057476,
@@ -462,28 +462,28 @@
           "job-15": 0.00057454
         },
         "per_job_input_tokens": {
-          "job-00": 25197,
-          "job-01": 25278,
-          "job-02": 27207,
+          "job-00": 28774,
+          "job-01": 28922,
+          "job-02": 29015,
           "job-03": 28958,
-          "job-04": 28989,
-          "job-05": 23650,
-          "job-06": 26894,
-          "job-07": 26992,
-          "job-08": 29036,
-          "job-09": 25358,
-          "job-10": 25190,
+          "job-04": 27206,
+          "job-05": 29127,
+          "job-06": 28590,
+          "job-07": 28829,
+          "job-08": 27223,
+          "job-09": 27217,
+          "job-10": 26965,
           "job-11": 28898,
           "job-12": 28798,
           "job-13": 28738,
           "job-14": 27100,
           "job-15": 28727
         },
-        "stream_entries": 993,
+        "stream_entries": 906,
         "stream_entries_missing_job_id": 0,
-        "stream_ok": 241,
-        "stream_rate_limited": 752,
-        "total_cost_usd": 0.0087002
+        "stream_ok": 251,
+        "stream_rate_limited": 655,
+        "total_cost_usd": 0.00906174
       },
       "workload": {
         "batch_size": 16,
@@ -657,7 +657,7 @@
       }
     ]
   },
-  "repeats": {
+  "superseded_review_round2_repeats": {
     "paced_burst": [
       {
         "ok": 256,
@@ -804,6 +804,158 @@
         "provider_limit_429": 752,
         "peak_in_flight_max": 10,
         "total_cost_usd": 0.0087002,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      }
+    ]
+  },
+  "repeats": {
+    "paced_burst": [
+      {
+        "ok": 256,
+        "requests": 256,
+        "unhandled_429": 0,
+        "failed_over_or_retried": 22,
+        "wall_ms": 10016.575,
+        "p50_ms": 4434.033,
+        "p95_ms": 9027.166,
+        "p99_ms": 9971.654,
+        "injected_429": 23,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00924272,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 256,
+        "requests": 256,
+        "unhandled_429": 0,
+        "failed_over_or_retried": 21,
+        "wall_ms": 10193.359,
+        "p50_ms": 5147.54,
+        "p95_ms": 9653.473,
+        "p99_ms": 10015.59,
+        "injected_429": 22,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00924272,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 256,
+        "requests": 256,
+        "unhandled_429": 0,
+        "failed_over_or_retried": 26,
+        "wall_ms": 11480.825,
+        "p50_ms": 3776.154,
+        "p95_ms": 10399.624,
+        "p99_ms": 11445.49,
+        "injected_429": 28,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00924272,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      }
+    ],
+    "paced_no_retry": [
+      {
+        "ok": 254,
+        "requests": 256,
+        "unhandled_429": 2,
+        "failed_over_or_retried": 28,
+        "wall_ms": 11710.543,
+        "p50_ms": 5085.454,
+        "p95_ms": 10808.959,
+        "p99_ms": 10912.917,
+        "injected_429": 32,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00916946,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 254,
+        "requests": 256,
+        "unhandled_429": 2,
+        "failed_over_or_retried": 17,
+        "wall_ms": 9562.924,
+        "p50_ms": 3380.849,
+        "p95_ms": 8522.779,
+        "p99_ms": 9529.998,
+        "injected_429": 21,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00916946,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 254,
+        "requests": 256,
+        "unhandled_429": 2,
+        "failed_over_or_retried": 23,
+        "wall_ms": 11348.141,
+        "p50_ms": 5042.225,
+        "p95_ms": 10289.44,
+        "p99_ms": 10385.489,
+        "injected_429": 27,
+        "provider_limit_429": 0,
+        "peak_in_flight_max": 8,
+        "total_cost_usd": 0.00916946,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      }
+    ],
+    "unpaced_control": [
+      {
+        "ok": 234,
+        "requests": 256,
+        "unhandled_429": 22,
+        "failed_over_or_retried": 213,
+        "wall_ms": 12526.117,
+        "p50_ms": 5474.008,
+        "p95_ms": 11601.547,
+        "p99_ms": 12495.406,
+        "injected_429": 0,
+        "provider_limit_429": 792,
+        "peak_in_flight_max": 10,
+        "total_cost_usd": 0.00845298,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 245,
+        "requests": 256,
+        "unhandled_429": 11,
+        "failed_over_or_retried": 215,
+        "wall_ms": 13516.948,
+        "p50_ms": 6310.077,
+        "p95_ms": 12446.141,
+        "p99_ms": 13471.482,
+        "injected_429": 0,
+        "provider_limit_429": 694,
+        "peak_in_flight_max": 10,
+        "total_cost_usd": 0.00883802,
+        "jobs_with_cost": 16,
+        "leaked_concurrency_holds": 0
+      },
+      {
+        "ok": 251,
+        "requests": 256,
+        "unhandled_429": 5,
+        "failed_over_or_retried": 221,
+        "wall_ms": 13497.954,
+        "p50_ms": 6304.363,
+        "p95_ms": 12411.159,
+        "p99_ms": 13462.488,
+        "injected_429": 0,
+        "provider_limit_429": 655,
+        "peak_in_flight_max": 11,
+        "total_cost_usd": 0.00906174,
         "jobs_with_cost": 16,
         "leaked_concurrency_holds": 0
       }

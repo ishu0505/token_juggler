@@ -226,3 +226,44 @@ async def test_a_429_refunds_its_input_estimate():
     r = await tj.generate("n", prompt, max_wait_seconds=0)
     assert r.deployment == "n@a"
     assert fake.calls == ["m-a", "n-a"]
+
+
+@pytest.mark.parametrize("failure", [Transient, DeploymentError, RateLimited])
+async def test_failover_to_an_untried_route_works_with_max_wait_zero(failure):
+    # Same case as the gateway's failover_to_an_untried_deployment_works_with_max_wait_zero.
+    fake = FakeAdapter({"m-a": [failure], "m-b": ["ok"]})
+    tj = make_td(fake)
+    r = await tj.generate("m", "hi", max_wait_seconds=0)
+    assert r.deployment == "m@b"
+    assert fake.calls == ["m-a", "m-b"]
+
+
+@pytest.mark.parametrize("usage,expected", [
+    (None, (None, None)),                                            # no usage at all
+    ({"input_tokens": 40}, (40, None)),                               # output missing
+    ({"input_tokens": 40, "output_tokens": 5,
+      "cache_read_input_tokens": "9"}, (40, 5)),                      # non-numeric cache
+])
+async def test_missing_usage_settles_on_the_reservation_and_is_marked_estimated(usage, expected):
+    from types import SimpleNamespace
+
+    from tokenjuggler.adapters.anthropic_messages import parse_response
+
+    reply = parse_response(SimpleNamespace(
+        usage=SimpleNamespace(**usage) if usage else None, content=[], stop_reason="end_turn"))
+
+    class ReplyAdapter(FakeAdapter):
+        async def call(self, dep, request):
+            self.calls.append(dep.model_id)
+            return reply
+
+    records = []
+    tj = make_td(ReplyAdapter(), limits={"rps": 100})
+    tj.router.on_call = records.append
+    r = await tj.generate("m", "hi", max_output_tokens=300)
+    rec = records[-1]
+    assert rec.usage_estimated is True
+    want_in, want_out = expected
+    assert r.usage.input_tokens == (want_in if want_in is not None else rec.usage.input_tokens)
+    assert r.usage.input_tokens > 0
+    assert r.usage.output_tokens == (want_out if want_out is not None else 300)

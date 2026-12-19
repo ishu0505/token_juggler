@@ -265,9 +265,9 @@ async fn route_generation(
     let initial_snap = state.snapshots.load();
     let deadline =
         Instant::now() + Duration::from_secs_f64(initial_snap.registry.config.defaults.max_wait_seconds);
-    // Failed attempts per deployment this request. After the first attempt, no new attempt
-    // (failover or retry) starts at or after `deadline`; a failed deployment is retried only
-    // within `attempts_allowed`.
+    // Failed attempts per deployment this request. An untried deployment is always eligible
+    // (failover, as on main); a failed one is retried only within `attempts_allowed` and
+    // before `deadline`.
     let mut failures: HashMap<String, usize> = HashMap::new();
     let mut attempts: usize = 0;
     let mut last_error_response: Option<Response> = None;
@@ -299,12 +299,12 @@ async fn route_generation(
             None => None,
         };
         let allowed = attempts_allowed(&cfg.defaults.retry, api);
-        let may_start = attempts == 0 || Instant::now() < deadline;
+        let before_deadline = Instant::now() < deadline;
         let candidates: Vec<Deployment> = model.deployments.iter()
             .filter(|d| d.api == api)
             .filter(|d| {
                 let failed = failures.get(&d.id).copied().unwrap_or(0);
-                may_start && failed < allowed
+                failed == 0 || (failed < allowed && before_deadline)
             })
             .filter(|d| profile.is_none_or(|p| p.allows(&d.id, &d.account)))
             .cloned().collect();

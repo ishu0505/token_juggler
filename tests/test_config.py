@@ -165,3 +165,18 @@ def test_embedding_deployments_parse_but_route_only_through_the_gateway(tmp_path
     assert "Rust gateway" in registry.unavailable["narrative-embed@oa"]
     assert "chat@oa" in registry.deployments
 
+
+def test_retry_enabled_without_embeddings_deployments_warns(monkeypatch):
+    from tokenjuggler import registry as reg
+
+    warnings = []
+    monkeypatch.setattr(reg.log, "warning", lambda msg, *a: warnings.append(msg % a if a else msg))
+    raw = load_config(EXAMPLE).model_dump()
+    raw["defaults"]["retry"]["enabled"] = True
+    Registry(Config.model_validate(raw), environ=ALL_CREDS)
+    assert any("retry.enabled has no effect" in w for w in warnings)
+
+    warnings.clear()
+    raw["defaults"]["retry"]["enabled"] = False
+    Registry(Config.model_validate(raw), environ=ALL_CREDS)
+    assert not any("retry.enabled" in w for w in warnings)

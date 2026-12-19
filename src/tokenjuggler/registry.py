@@ -228,6 +228,14 @@ class Registry:
                 routing=model_cfg.routing,
                 max_output_tokens=max_out,
             )
+        if defaults.retry.enabled and not any(
+            dep.api is WireApi.OPENAI_EMBEDDINGS
+            for model in self.config.models.values() for dep in model.deployments
+        ):
+            log.warning(
+                "defaults.retry.enabled has no effect: same-deployment retry applies only to "
+                "openai_embeddings deployments (D-003), and this config has none"
+            )
         if self.unavailable:
             log.warning(
                 "%d deployment(s) not routable (run `tokenjuggler check` for details): %s",

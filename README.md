@@ -23,8 +23,9 @@ with shared quota enforcement in Redis, automatic failover and cost tracking.
   (by default the full `max_output_tokens`, so output can never overshoot).
   Route choice and reservation are one atomic Lua script in Redis.
 * A 429, 5xx, timeout or route error moves the call to the next deployment,
-  then to the model's `fallbacks`. It never retries the same route unless
-  `defaults.retry.enabled` is on. A 429 benches the route for its
+  then to the model's `fallbacks`. It never retries the same route, except
+  `openai_embeddings` deployments in the gateway when `defaults.retry.enabled`
+  is on (generation may already be billed upstream). A 429 benches the route for its
   `Retry-After`; with the `priority` strategy traffic returns to it as soon as
   it has room again.
 * When every route is merely full, the call waits for the first one to have

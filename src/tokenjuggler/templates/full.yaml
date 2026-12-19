@@ -20,7 +20,7 @@ defaults:
   max_output_tokens: 4096
   max_wait_seconds: 60   # how long a call waits when every route is full
   retry:
-    enabled: false       # retrying the SAME deployment; failover happens regardless
+    enabled: false       # retry the SAME deployment; embeddings (gateway) only - failover happens regardless
     max_attempts: 2
     jitter: true
 

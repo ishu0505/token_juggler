@@ -12,11 +12,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from tokenjuggler.adapters.base import AdapterResult, b64, classify
+from tokenjuggler.adapters.base import (
+    AdapterResult,
+    b64,
+    classify,
+    reported_count,
+    usage_result,
+)
 from tokenjuggler.estimate import output_cap
 from tokenjuggler.registry import Deployment
 from tokenjuggler.settings import Provider, WireApi
-from tokenjuggler.types import Capability, Request, Text, Usage
+from tokenjuggler.types import Capability, Request, Text
 
 _INTERACTION_CONTENT_TYPE = {
     Capability.IMAGE: "image",
@@ -163,15 +169,14 @@ def build_interaction(dep: Deployment, request: Request) -> dict:
 
 def parse_interaction(response: Any) -> AdapterResult:
     usage = getattr(response, "usage", None)
-    thought = getattr(usage, "total_thought_tokens", 0) or 0
-    return AdapterResult(
-        text=getattr(response, "output_text", "") or "",
-        usage=Usage(
-            input_tokens=getattr(usage, "total_input_tokens", 0) or 0,
-            output_tokens=(getattr(usage, "total_output_tokens", 0) or 0) + thought,
-            reasoning_tokens=thought,
-            cached_input_tokens=getattr(usage, "total_cached_tokens", 0) or 0,
-        ),
+    thought = reported_count(usage, "total_thought_tokens") or 0
+    output = reported_count(usage, "total_output_tokens")
+    return usage_result(
+        getattr(response, "output_text", "") or "",
+        input_tokens=reported_count(usage, "total_input_tokens"),
+        output_tokens=None if output is None else output + thought,
+        reasoning_tokens=thought,
+        cached_input_tokens=reported_count(usage, "total_cached_tokens") or 0,
         truncated=getattr(response, "status", None) in ("incomplete", "budget_exceeded"),
         raw=response,
     )
@@ -215,17 +220,23 @@ def build_generate_content(dep: Deployment, request: Request) -> dict:
 
 def parse_generate_content(response: Any) -> AdapterResult:
     usage = getattr(response, "usage_metadata", None)
-    thought = getattr(usage, "thoughts_token_count", 0) or 0
+    thought = reported_count(usage, "thoughts_token_count") or 0
+    prompt = reported_count(usage, "prompt_token_count")
+    output = reported_count(usage, "candidates_token_count")
+    if output is not None:
+        output += thought
+    elif (total := reported_count(usage, "total_token_count")) is not None and prompt is not None \
+            and total >= prompt:
+        # candidates_token_count is absent on empty candidates; derive it from the total.
+        output = total - prompt
     candidates = getattr(response, "candidates", None) or []
     finish = str(getattr(candidates[0], "finish_reason", "")) if candidates else ""
-    return AdapterResult(
-        text=getattr(response, "text", "") or "",
-        usage=Usage(
-            input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
-            output_tokens=(getattr(usage, "candidates_token_count", 0) or 0) + thought,
-            reasoning_tokens=thought,
-            cached_input_tokens=getattr(usage, "cached_content_token_count", 0) or 0,
-        ),
+    return usage_result(
+        getattr(response, "text", "") or "",
+        input_tokens=prompt,
+        output_tokens=output,
+        reasoning_tokens=thought,
+        cached_input_tokens=reported_count(usage, "cached_content_token_count") or 0,
         truncated="MAX_TOKENS" in finish.upper(),
         raw=response,
     )

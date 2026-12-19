@@ -30,7 +30,7 @@ variables.
 | `request_timeout_seconds` | `180` | Per provider call. |
 | `cooldown_seconds` | `20` | How long a deployment is benched after a real 429 without `Retry-After`. |
 | `error_cooldown_seconds` | `300` | Bench time after auth/unknown-model errors. |
-| `retry.enabled` | `false` | Retry the **same** deployment on 5xx/timeouts before failing over. |
+| `retry.enabled` | `false` | Retry the **same** deployment on 5xx/timeouts/429s before failing over. Applies only to `openai_embeddings` deployments (gateway); generation always fails over (D-003). |
 | `retry.max_attempts` / `base_delay_seconds` / `jitter` | `2` / `0.5` / `true` | Retry shape when enabled. |
 
 ## Limits

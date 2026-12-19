@@ -24,9 +24,16 @@ import json
 import random
 import re
 import time
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 
+from tokenjuggler.adapters.base import (
+    optional_count,
+    reported_count,
+    settled_usage,
+    usage_result,
+)
 from tokenjuggler.estimate import estimate_body_input_tokens
 from tokenjuggler.limiter import ConfigChanged, Cost
 from tokenjuggler.registry import Credentials, Deployment, Model
@@ -182,8 +189,9 @@ class RoutingCore:
                 content = await response.aread()
                 await response.aclose()
                 if status == 200:
-                    await self._settle_success(hold, dep, _usage(api, json.loads(content or b"{}")),
-                                               started, snapshot)
+                    usage, estimated = _usage(api, content, hold.cost)
+                    await self._settle_success(hold, dep, usage, started, snapshot,
+                                               estimated=estimated)
                     return _replay(lib, response, content, request)
                 outcome = _outcome(status)
                 await self._settle_failure(hold, dep, outcome, f"HTTP {status}", started, snapshot)
@@ -407,33 +415,65 @@ def _inject_output_cap(api: WireApi, body: dict, dep: Deployment) -> None:
             body["generation_config"] = gen
 
 
-def _usage(api: WireApi, data: dict) -> Usage:
+def _usage(api: WireApi, content: bytes, reserved: Cost) -> tuple[Usage, bool]:
+    """Usage to settle on and whether it is estimated. A count the provider did not report
+    as a number (or a non-JSON body) settles on the reservation, never on 0 (D-003)."""
+    try:
+        data = json.loads(content or b"{}")
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+
+    def ns(value: Any) -> Any:
+        return SimpleNamespace(**value) if isinstance(value, dict) else None
+
     match api:
         case WireApi.OPENAI_RESPONSES:
-            u = data.get("usage") or {}
-            return Usage(
-                input_tokens=u.get("input_tokens", 0),
-                output_tokens=u.get("output_tokens", 0),
-                reasoning_tokens=(u.get("output_tokens_details") or {}).get("reasoning_tokens", 0),
-                cached_input_tokens=(u.get("input_tokens_details") or {}).get("cached_tokens", 0),
+            u = ns(data.get("usage"))
+            result = usage_result(
+                "", input_tokens=reported_count(u, "input_tokens"),
+                output_tokens=reported_count(u, "output_tokens"),
+                reasoning_tokens=reported_count(ns(getattr(u, "output_tokens_details", None)),
+                                                "reasoning_tokens") or 0,
+                cached_input_tokens=reported_count(ns(getattr(u, "input_tokens_details", None)),
+                                                   "cached_tokens") or 0,
             )
         case WireApi.ANTHROPIC_MESSAGES:
-            u = data.get("usage") or {}
-            read = u.get("cache_read_input_tokens") or 0
-            write = u.get("cache_creation_input_tokens") or 0
-            return Usage(u.get("input_tokens", 0) + read + write, u.get("output_tokens", 0),
-                         cached_input_tokens=read)
+            u = ns(data.get("usage"))
+            read, bad_read = optional_count(u, "cache_read_input_tokens")
+            write, bad_write = optional_count(u, "cache_creation_input_tokens")
+            uncached = reported_count(u, "input_tokens")
+            result = usage_result(
+                "", input_tokens=None if uncached is None else uncached + read + write,
+                output_tokens=reported_count(u, "output_tokens"), cached_input_tokens=read,
+                uncertain=bad_read or bad_write, input_floor=read + write,
+            )
         case WireApi.GENAI_GENERATE_CONTENT:
-            u = data.get("usageMetadata") or {}
-            thought = u.get("thoughtsTokenCount", 0)
-            return Usage(u.get("promptTokenCount", 0), u.get("candidatesTokenCount", 0) + thought,
-                         reasoning_tokens=thought,
-                         cached_input_tokens=u.get("cachedContentTokenCount", 0))
+            u = ns(data.get("usageMetadata"))
+            thought = reported_count(u, "thoughtsTokenCount") or 0
+            prompt = reported_count(u, "promptTokenCount")
+            output = reported_count(u, "candidatesTokenCount")
+            if output is not None:
+                output += thought
+            elif (total := reported_count(u, "totalTokenCount")) is not None \
+                    and prompt is not None and total >= prompt:
+                output = total - prompt
+            result = usage_result(
+                "", input_tokens=prompt, output_tokens=output, reasoning_tokens=thought,
+                cached_input_tokens=reported_count(u, "cachedContentTokenCount") or 0,
+            )
         case _:
-            u = data.get("usage") or {}
-            thought = u.get("total_thought_tokens", 0)
-            return Usage(u.get("total_input_tokens", 0), u.get("total_output_tokens", 0) + thought,
-                         reasoning_tokens=thought, cached_input_tokens=u.get("total_cached_tokens", 0))
+            u = ns(data.get("usage"))
+            thought = reported_count(u, "total_thought_tokens") or 0
+            output = reported_count(u, "total_output_tokens")
+            result = usage_result(
+                "", input_tokens=reported_count(u, "total_input_tokens"),
+                output_tokens=None if output is None else output + thought,
+                reasoning_tokens=thought,
+                cached_input_tokens=reported_count(u, "total_cached_tokens") or 0,
+            )
+    return settled_usage(result, reserved)
 
 
 def _outcome(status: int) -> str:

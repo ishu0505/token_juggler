@@ -49,7 +49,8 @@ impl AnthropicSseUsage {
         match event.get("type").and_then(Value::as_str) {
             Some("message_start") if event["message"]["usage"]["input_tokens"].is_u64() => {
                 let report = extract_usage(WireApi::AnthropicMessages, &event["message"]);
-                self.input = report.input_tokens.map(|input_tokens| Usage {
+                // An uncertain report (non-numeric cache field) settles on the reservation.
+                self.input = report.input_tokens.filter(|_| !report.uncertain).map(|input_tokens| Usage {
                     input_tokens,
                     output_tokens: 0,
                     reasoning_tokens: 0,

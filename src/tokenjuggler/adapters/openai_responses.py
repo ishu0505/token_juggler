@@ -15,11 +15,13 @@ from tokenjuggler.adapters.base import (
     UnsupportedInput,
     b64,
     classify,
+    reported_count,
     strict_json_schema,
+    usage_result,
 )
 from tokenjuggler.estimate import output_cap
 from tokenjuggler.registry import Deployment
-from tokenjuggler.types import Capability, File, Request, Text, Usage
+from tokenjuggler.types import Capability, File, Request, Text
 
 
 def build_client(dep: Deployment, timeout_seconds: float, http_client: Any = None):
@@ -103,14 +105,12 @@ def parse_response(response: Any) -> AdapterResult:
     in_details = getattr(usage, "input_tokens_details", None)
     out_details = getattr(usage, "output_tokens_details", None)
     incomplete = getattr(response, "incomplete_details", None)
-    return AdapterResult(
-        text=getattr(response, "output_text", "") or "",
-        usage=Usage(
-            input_tokens=getattr(usage, "input_tokens", 0) or 0,
-            output_tokens=getattr(usage, "output_tokens", 0) or 0,
-            reasoning_tokens=getattr(out_details, "reasoning_tokens", 0) or 0,
-            cached_input_tokens=getattr(in_details, "cached_tokens", 0) or 0,
-        ),
+    return usage_result(
+        getattr(response, "output_text", "") or "",
+        input_tokens=reported_count(usage, "input_tokens"),
+        output_tokens=reported_count(usage, "output_tokens"),
+        reasoning_tokens=reported_count(out_details, "reasoning_tokens") or 0,
+        cached_input_tokens=reported_count(in_details, "cached_tokens") or 0,
         truncated=getattr(response, "status", None) == "incomplete"
         and getattr(incomplete, "reason", None) == "max_output_tokens",
         raw=response,

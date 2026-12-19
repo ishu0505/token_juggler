@@ -9,11 +9,19 @@ from __future__ import annotations
 
 from typing import Any
 
-from tokenjuggler.adapters.base import AdapterResult, UnsupportedInput, b64, classify
+from tokenjuggler.adapters.base import (
+    AdapterResult,
+    UnsupportedInput,
+    b64,
+    classify,
+    optional_count,
+    reported_count,
+    usage_result,
+)
 from tokenjuggler.estimate import output_cap
 from tokenjuggler.registry import Deployment
 from tokenjuggler.settings import Provider
-from tokenjuggler.types import Capability, File, Request, Text, Usage
+from tokenjuggler.types import Capability, File, Request, Text
 
 # Our levels onto Claude's effort scale. Claude has no "minimal".
 _EFFORT = {"minimal": "low", "low": "low", "medium": "medium", "high": "high"}
@@ -115,21 +123,22 @@ def _block(part: Text | File) -> dict:
 
 def parse_response(response: Any) -> AdapterResult:
     usage = getattr(response, "usage", None)
-    cache_read = getattr(usage, "cache_read_input_tokens", 0) or 0
-    cache_write = getattr(usage, "cache_creation_input_tokens", 0) or 0
+    cache_read, bad_read = optional_count(usage, "cache_read_input_tokens")
+    cache_write, bad_write = optional_count(usage, "cache_creation_input_tokens")
+    uncached = reported_count(usage, "input_tokens")
     text = "".join(
         block.text for block in getattr(response, "content", []) or []
         if getattr(block, "type", None) == "text"
     )
-    return AdapterResult(
-        text=text,
-        usage=Usage(
-            # Anthropic reports uncached input separately from cache reads and
-            # writes; the total is what the request actually carried.
-            input_tokens=(getattr(usage, "input_tokens", 0) or 0) + cache_read + cache_write,
-            output_tokens=getattr(usage, "output_tokens", 0) or 0,
-            cached_input_tokens=cache_read,
-        ),
+    return usage_result(
+        text,
+        # Anthropic reports uncached input separately from cache reads and
+        # writes; the total is what the request actually carried.
+        input_tokens=None if uncached is None else uncached + cache_read + cache_write,
+        output_tokens=reported_count(usage, "output_tokens"),
+        cached_input_tokens=cache_read,
+        uncertain=bad_read or bad_write,
+        input_floor=cache_read + cache_write,
         truncated=getattr(response, "stop_reason", None) == "max_tokens",
         raw=response,
     )

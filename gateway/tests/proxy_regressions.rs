@@ -37,6 +37,10 @@ enum Mode {
     TwoRateLimitsThenOk,
     /// The first hit sends 200 headers and part of the body, then breaks the connection.
     CutBodyThenOk,
+    /// Always HTTP 500.
+    Error500,
+    /// Always a normal reply.
+    Ok,
 }
 
 struct Mock {
@@ -92,7 +96,8 @@ async fn handle(m: Arc<Mock>, messages: bool) -> Response {
                 .body(Body::from_stream(head.chain(cut)))
                 .unwrap()
         }
-        Mode::CutBodyThenOk => axum::Json(ok_body(messages, 10)).into_response(),
+        Mode::CutBodyThenOk | Mode::Ok => axum::Json(ok_body(messages, 10)).into_response(),
+        Mode::Error500 => (StatusCode::INTERNAL_SERVER_ERROR, "upstream down").into_response(),
     }
 }
 
@@ -431,21 +436,22 @@ models:
     );
 }
 
-/// Round 2, lead 4: failover to an untried deployment ignored the deadline, so a request
-/// could take about max_wait + n x request_timeout.
+/// Round 3: the round-2 deadline on failover broke G-001 failover with `max_wait_seconds: 0`.
+/// An untried deployment must always be eligible; the deadline bounds same-deployment
+/// retries only (see `embedding_retry_does_not_start_after_the_deadline`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires live Redis at REDIS_URL"]
-async fn failover_does_not_start_after_the_deadline() {
-    let (mock, ma) = spawn_mock(Mode::Slow).await;
+async fn failover_to_an_untried_deployment_works_with_max_wait_zero() {
+    let (a, aa) = spawn_mock(Mode::Error500).await;
+    let (b, ba) = spawn_mock(Mode::Ok).await;
     let yaml = format!(
         r#"
 namespace: {ns}
 defaults:
-  max_wait_seconds: 0.5
-  request_timeout_seconds: 1
+  max_wait_seconds: 0
 accounts:
-  an1: {{ provider: anthropic, api_key_env: K, base_url: "http://{ma}" }}
-  an2: {{ provider: anthropic, api_key_env: K, base_url: "http://{ma}" }}
+  an1: {{ provider: anthropic, api_key_env: K, base_url: "http://{aa}" }}
+  an2: {{ provider: anthropic, api_key_env: K, base_url: "http://{ba}" }}
 models:
   claude:
     family: claude
@@ -457,7 +463,6 @@ models:
         ns = ns()
     );
     let (gw, _conn) = spawn_gateway(&yaml).await;
-    let t0 = Instant::now();
     let res = post_json(
         gw,
         "/v1/messages",
@@ -465,16 +470,11 @@ models:
         json!({"model": "claude", "max_tokens": 100, "messages": [{"role": "user", "content": "hi"}]}),
     )
     .await;
-    let elapsed = t0.elapsed().as_secs_f64();
-    assert_eq!(res.status(), 502);
-    tokio::time::sleep(Duration::from_millis(1_600)).await;
+    assert_eq!(res.status(), 200);
     assert_eq!(
-        mock.hits.load(Ordering::SeqCst),
-        1,
-        "failover started after the deadline"
+        header(&res, "x-tokenjuggler-deployment").as_deref(),
+        Some("claude@an2")
     );
-    assert!(
-        elapsed <= 0.5 + 1.0 + 0.3,
-        "elapsed {elapsed:.2}s > max_wait + one request_timeout"
-    );
+    assert_eq!(a.hits.load(Ordering::SeqCst), 1);
+    assert_eq!(b.hits.load(Ordering::SeqCst), 1);
 }

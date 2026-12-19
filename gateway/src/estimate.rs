@@ -271,14 +271,21 @@ pub struct UsageReport {
     pub output_tokens: Option<u64>,
     pub reasoning_tokens: u64,
     pub cached_input_tokens: u64,
+    /// A secondary count (for example an Anthropic cache field) was present but not a number.
+    pub uncertain: bool,
+    /// Lower bound for a missing input count (for example reported cache tokens).
+    pub input_floor: u64,
 }
 
 impl UsageReport {
     /// Fill missing core counts from the reservation. Returns the usage to settle on and
     /// whether any part of it is estimated.
     pub fn resolve(self, reserved_input: u64, reserved_output: u64) -> (Usage, bool) {
-        let estimated = self.input_tokens.is_none() || self.output_tokens.is_none();
-        let input = self.input_tokens.unwrap_or(reserved_input);
+        let estimated =
+            self.input_tokens.is_none() || self.output_tokens.is_none() || self.uncertain;
+        let input = self
+            .input_tokens
+            .unwrap_or_else(|| reserved_input.max(self.input_floor));
         let usage = Usage {
             input_tokens: input,
             output_tokens: self.output_tokens.unwrap_or(reserved_output),
@@ -291,6 +298,15 @@ impl UsageReport {
 
 fn count(map: Option<&Map<String, Value>>, key: &str) -> Option<u64> {
     map.and_then(|m| m.get(key)).and_then(Value::as_u64)
+}
+
+/// An optional secondary count: `(value, uncertain)`. Absent or `null` is 0; any other
+/// non-number is 0 but uncertain, so the call is marked estimated.
+fn optional_count(map: Option<&Map<String, Value>>, key: &str) -> (u64, bool) {
+    match map.and_then(|m| m.get(key)) {
+        None | Some(Value::Null) => (0, false),
+        Some(v) => v.as_u64().map_or((0, true), |n| (n, false)),
+    }
 }
 
 fn nested_count(map: Option<&Map<String, Value>>, outer: &str, key: &str) -> Option<u64> {
@@ -317,17 +333,22 @@ pub fn extract_usage(api: WireApi, data: &Value) -> UsageReport {
                 output_tokens: count(u, "output_tokens"),
                 reasoning_tokens: nested_count(u, "output_tokens_details", "reasoning_tokens").unwrap_or(0),
                 cached_input_tokens: nested_count(u, "input_tokens_details", "cached_tokens").unwrap_or(0),
+                ..UsageReport::default()
             }
         }
         WireApi::AnthropicMessages => {
             let u = data.get("usage").and_then(Value::as_object);
-            let cache_read = count(u, "cache_read_input_tokens").unwrap_or(0);
-            let cache_create = count(u, "cache_creation_input_tokens").unwrap_or(0);
+            let (cache_read, bad_read) = optional_count(u, "cache_read_input_tokens");
+            let (cache_create, bad_create) = optional_count(u, "cache_creation_input_tokens");
             UsageReport {
-                input_tokens: count(u, "input_tokens").map(|i| i + cache_read + cache_create),
+                // An overflowing sum is not a real count: fall back to the reservation.
+                input_tokens: count(u, "input_tokens")
+                    .and_then(|i| i.checked_add(cache_read)?.checked_add(cache_create)),
                 output_tokens: count(u, "output_tokens"),
                 reasoning_tokens: 0,
                 cached_input_tokens: cache_read,
+                uncertain: bad_read || bad_create,
+                input_floor: cache_read.saturating_add(cache_create),
             }
         }
         WireApi::GenaiGenerateContent => {
@@ -336,7 +357,7 @@ pub fn extract_usage(api: WireApi, data: &Value) -> UsageReport {
             let thoughts = count(u, "thoughtsTokenCount").unwrap_or(0);
             // `candidatesTokenCount` can be absent on empty candidates; derive it from
             // `totalTokenCount` when that is present.
-            let output = count(u, "candidatesTokenCount").map(|c| c + thoughts).or_else(|| {
+            let output = count(u, "candidatesTokenCount").map(|c| c.checked_add(thoughts)).unwrap_or_else(|| {
                 let total = count(u, "totalTokenCount")?;
                 total.checked_sub(prompt?)
             });
@@ -345,6 +366,7 @@ pub fn extract_usage(api: WireApi, data: &Value) -> UsageReport {
                 output_tokens: output,
                 reasoning_tokens: thoughts,
                 cached_input_tokens: count(u, "cachedContentTokenCount").unwrap_or(0),
+                ..UsageReport::default()
             }
         }
         WireApi::GenaiInteractions => {
@@ -352,9 +374,10 @@ pub fn extract_usage(api: WireApi, data: &Value) -> UsageReport {
             let thoughts = count(u, "total_thought_tokens").unwrap_or(0);
             UsageReport {
                 input_tokens: count(u, "total_input_tokens"),
-                output_tokens: count(u, "total_output_tokens").map(|o| o + thoughts),
+                output_tokens: count(u, "total_output_tokens").and_then(|o| o.checked_add(thoughts)),
                 reasoning_tokens: thoughts,
                 cached_input_tokens: count(u, "total_cached_tokens").unwrap_or(0),
+                ..UsageReport::default()
             }
         }
     }
@@ -434,6 +457,36 @@ mod tests {
         let gm = json!({"usageMetadata": {"promptTokenCount": 10, "totalTokenCount": 25}});
         let (u, estimated) = extract_usage(WireApi::GenaiGenerateContent, &gm).resolve(1, 1);
         assert_eq!((u.input_tokens, u.output_tokens, estimated), (10, 15, false));
+    }
+
+    #[test]
+    fn overflowing_usage_sums_fall_back_to_the_reservation() {
+        let an = json!({"usage": {"input_tokens": u64::MAX, "cache_read_input_tokens": 1, "output_tokens": 5}});
+        let (u, estimated) = extract_usage(WireApi::AnthropicMessages, &an).resolve(100, 200);
+        assert_eq!((u.input_tokens, u.output_tokens, estimated), (100, 5, true));
+        let gm = json!({"usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": u64::MAX, "thoughtsTokenCount": 1}});
+        let (u, estimated) = extract_usage(WireApi::GenaiGenerateContent, &gm).resolve(100, 200);
+        assert_eq!((u.output_tokens, estimated), (200, true));
+        let gi = json!({"usage": {"total_input_tokens": 3, "total_output_tokens": u64::MAX, "total_thought_tokens": 1}});
+        let (u, estimated) = extract_usage(WireApi::GenaiInteractions, &gi).resolve(100, 200);
+        assert_eq!((u.output_tokens, estimated), (200, true));
+    }
+
+    #[test]
+    fn anthropic_non_numeric_cache_fields_mark_usage_estimated() {
+        // Present but not a number: counted as 0 but the call is marked estimated.
+        let an = json!({"usage": {"input_tokens": 10, "cache_read_input_tokens": "90", "output_tokens": 5}});
+        let (u, estimated) = extract_usage(WireApi::AnthropicMessages, &an).resolve(100, 200);
+        assert_eq!((u.input_tokens, estimated), (10, true));
+        // `null` cache fields are treated as absent.
+        let an = json!({"usage": {"input_tokens": 10, "cache_read_input_tokens": null, "output_tokens": 5}});
+        assert!(!extract_usage(WireApi::AnthropicMessages, &an).resolve(100, 200).1);
+        // Missing input: the fallback is at least the reported cache tokens.
+        let an = json!({"usage": {"cache_read_input_tokens": 500, "cache_creation_input_tokens": 20, "output_tokens": 5}});
+        let (u, estimated) = extract_usage(WireApi::AnthropicMessages, &an).resolve(100, 200);
+        assert_eq!((u.input_tokens, u.cached_input_tokens, estimated), (520, 500, true));
+        let (u, _) = extract_usage(WireApi::AnthropicMessages, &an).resolve(900, 200);
+        assert_eq!(u.input_tokens, 900);
     }
 
     #[test]

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from tokenjuggler.registry import Deployment
@@ -23,6 +23,64 @@ class AdapterResult:
     usage: Usage
     truncated: bool = False
     raw: Any = field(default=None, repr=False)
+    # Core counts ("input_tokens", "output_tokens") the provider did not report as
+    # numbers; `usage` holds 0 for them. The router settles them on the reservation and
+    # marks the call estimated, as the Rust gateway does (D-003).
+    unreported: frozenset[str] = frozenset()
+    # A secondary count (for example an Anthropic cache field) was present but not a number.
+    usage_uncertain: bool = False
+    # Lower bound for a missing input count (for example reported cache tokens).
+    input_floor: int = 0
+
+
+def reported_count(obj: Any, name: str) -> int | None:
+    """A non-negative integer count, or None when missing, None or not a number."""
+    value = getattr(obj, name, None)
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def optional_count(obj: Any, name: str) -> tuple[int, bool]:
+    """A secondary count as `(value, uncertain)`: missing or None is 0; any other
+    non-number is 0 and uncertain."""
+    if getattr(obj, name, None) is None:
+        return 0, False
+    value = reported_count(obj, name)
+    return (value, False) if value is not None else (0, True)
+
+
+def usage_result(
+    text: str,
+    *,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    reasoning_tokens: int = 0,
+    cached_input_tokens: int = 0,
+    uncertain: bool = False,
+    input_floor: int = 0,
+    truncated: bool = False,
+    raw: Any = None,
+) -> AdapterResult:
+    """Build an AdapterResult, recording which core counts were not reported."""
+    unreported = frozenset(
+        name for name, value in (("input_tokens", input_tokens), ("output_tokens", output_tokens))
+        if value is None
+    )
+    return AdapterResult(
+        text=text,
+        usage=Usage(
+            input_tokens=input_tokens or 0,
+            output_tokens=output_tokens or 0,
+            reasoning_tokens=reasoning_tokens,
+            cached_input_tokens=cached_input_tokens,
+        ),
+        truncated=truncated,
+        raw=raw,
+        unreported=unreported,
+        usage_uncertain=uncertain,
+        input_floor=input_floor,
+    )
 
 
 class Adapter(Protocol):
@@ -163,3 +221,23 @@ def strict_json_schema(schema: dict) -> dict:
 
     walk(schema)
     return schema
+
+
+def settled_usage(result: AdapterResult, reserved: Any) -> tuple[Usage, bool]:
+    """The usage to settle on, and whether any of it is estimated.
+
+    A count the provider did not report as a number settles on the reservation, never
+    on 0, so a malformed reply cannot make a call free (matches the Rust gateway).
+    """
+    usage = result.usage
+    estimated = bool(result.unreported) or result.usage_uncertain
+    if not result.unreported:
+        return usage, estimated
+    input_tokens = (max(reserved.input_tokens, result.input_floor)
+                    if "input_tokens" in result.unreported else usage.input_tokens)
+    output_tokens = (reserved.output_tokens
+                     if "output_tokens" in result.unreported else usage.output_tokens)
+    return replace(
+        usage, input_tokens=input_tokens, output_tokens=output_tokens,
+        cached_input_tokens=min(usage.cached_input_tokens, input_tokens),
+    ), estimated
